@@ -502,8 +502,11 @@ void mt65xx_backlight_off(void)
  * mt65xx_backlight_on() first, so invalidate the cache before asking for
  * LED_FULL, otherwise the panel can stay at a lower level (dim boot menu).
  */
+static int g_novalk_bl_pct = 100;
+
 void mt65xx_backlight_max(void)
 {
+	g_novalk_bl_pct = 100;
 #ifdef NOVALK_BACKLIGHT_DBV_MAX
 	if (novalk_backlight_set_dbv(NOVALK_BACKLIGHT_DBV_MAX) == 0) {
 		g_lastlevel[MT65XX_LED_TYPE_LCD] = LED_FULL;
@@ -513,6 +516,37 @@ void mt65xx_backlight_max(void)
 
 	g_lastlevel[MT65XX_LED_TYPE_LCD] = -1;
 	mt65xx_leds_brightness_set(MT65XX_LED_TYPE_LCD, LED_FULL);
+}
+
+void novalk_backlight_set_percent(int pct)
+{
+	if (pct < 10)
+		pct = 10;
+	if (pct > 100)
+		pct = 100;
+	g_novalk_bl_pct = pct;
+
+#ifdef NOVALK_BACKLIGHT_DBV_MAX
+	{
+		unsigned int dbv = ((unsigned int)pct * NOVALK_BACKLIGHT_DBV_MAX) / 100u;
+
+		if (dbv < 256u)
+			dbv = 256u;
+		if (novalk_backlight_set_dbv(dbv) == 0) {
+			g_lastlevel[MT65XX_LED_TYPE_LCD] = LED_FULL;
+			return;
+		}
+	}
+#endif
+
+	g_lastlevel[MT65XX_LED_TYPE_LCD] = -1;
+	mt65xx_leds_brightness_set(MT65XX_LED_TYPE_LCD,
+				   (enum led_brightness)((pct * LED_FULL) / 100));
+}
+
+int novalk_backlight_get_percent(void)
+{
+	return g_novalk_bl_pct;
 }
 
 struct cust_mt65xx_led *get_cust_led_dtsi(void)

@@ -44,6 +44,7 @@
 #include <platform/mt_gpt.h>
 #include <platform/primary_display.h>
 #include <arch/arm/mmu.h>
+#include <arch/ops.h>
 #include <platform/disp_drv_log.h>
 #include <platform/mt_disp_drv.h>
 #include "memory_layout.h"
@@ -1130,6 +1131,8 @@ void video_clear_image_by_color(const unsigned int data,
  * hx83102d_hdp_dsi_vdo_truly_truly_zal3251, project/rmx2180.mk).
  * ====================================================================== */
 
+static int novalk_disp_primed;
+
 int video_screen_width(void)
 {
 	return pGD ? (int)SIZE_X : 0;
@@ -1140,10 +1143,65 @@ int video_screen_height(void)
 	return pGD ? (int)SIZE_Y : 0;
 }
 
+void *video_fb_addr(void)
+{
+	return pGD ? cfb_fb_addrs : NULL;
+}
+
+unsigned int video_fb_pitch(void)
+{
+	return pGD ? LINE_LEN : 0;
+}
+
+unsigned int video_fb_bpp(void)
+{
+	return pGD ? PIXEL_SIZE : 0;
+}
+
+const unsigned char *video_font_data(void)
+{
+	return mtk_vdo_fntdata;
+}
+
+void video_flush_region(int y, int height)
+{
+	unsigned long start, end;
+
+	if (!pGD || !cfb_fb_addrs)
+		return;
+
+	if (!novalk_disp_primed || !primary_display_is_video_mode()) {
+		mt_disp_update(0, 0, CFG_DISPLAY_WIDTH, CFG_DISPLAY_HEIGHT);
+		novalk_disp_primed = 1;
+		return;
+	}
+
+	if (y < 0) {
+		height += y;
+		y = 0;
+	}
+	if (y >= (int)SIZE_Y || height <= 0)
+		return;
+	if (y + height > (int)SIZE_Y)
+		height = (int)SIZE_Y - y;
+
+	start = ((unsigned long)cfb_fb_addrs + (unsigned long)y * LINE_LEN) & ~63UL;
+	end = (((unsigned long)cfb_fb_addrs + (unsigned long)(y + height) * LINE_LEN) + 63UL) & ~63UL;
+	arch_clean_cache_range((addr_t)start, (size_t)(end - start));
+}
+
 void video_refresh(void)
 {
-	if (pGD)
+	if (!pGD)
+		return;
+
+	if (!novalk_disp_primed || !primary_display_is_video_mode()) {
 		mt_disp_update(0, 0, CFG_DISPLAY_WIDTH, CFG_DISPLAY_HEIGHT);
+		novalk_disp_primed = 1;
+		return;
+	}
+
+	video_flush_region(0, (int)SIZE_Y);
 }
 
 static unsigned int novalk_pack_color(unsigned int rgb)
@@ -1166,31 +1224,10 @@ static unsigned int novalk_pack_color(unsigned int rgb)
 	}
 }
 
-static inline void novalk_write_pixel(int x, int y, unsigned int color)
-{
-	unsigned char *p = (unsigned char *)cfb_fb_addrs +
-			   (unsigned int)y * LINE_LEN + (unsigned int)x * PIXEL_SIZE;
-
-	switch (PIXEL_SIZE) {
-	case 4:
-		*(unsigned int *)p = color | 0xFF000000;
-		break;
-	case 3:
-		p[0] = color & 0xff;
-		p[1] = (color >> 8) & 0xff;
-		p[2] = (color >> 16) & 0xff;
-		break;
-	case 2:
-		*(unsigned short *)p = (unsigned short)color;
-		break;
-	default:
-		break;
-	}
-}
-
 void video_fill_rect(unsigned int color, int x, int y, int width, int height)
 {
 	int screen_w, screen_h, row;
+	unsigned int packed;
 
 	if (!pGD || !cfb_fb_addrs || width <= 0 || height <= 0)
 		return;
@@ -1215,60 +1252,150 @@ void video_fill_rect(unsigned int color, int x, int y, int width, int height)
 	if (width <= 0 || height <= 0)
 		return;
 
-	color = novalk_pack_color(color);
+	packed = novalk_pack_color(color);
 
-	for (row = 0; row < height; row++) {
+	if (PIXEL_SIZE == 4) {
+		unsigned int c32 = packed | 0xFF000000;
 		unsigned char *line = (unsigned char *)cfb_fb_addrs +
-				      (unsigned int)(y + row) * LINE_LEN;
-		int col;
+				      (unsigned int)y * LINE_LEN + (unsigned int)x * 4u;
 
-		if (PIXEL_SIZE == 4) {
-			unsigned int *p = (unsigned int *)line + x;
-			for (col = 0; col < width; col++)
-				p[col] = color | 0xFF000000;
-		} else if (PIXEL_SIZE == 3) {
-			unsigned char *p = line + x * 3;
+		for (row = 0; row < height; row++) {
+			unsigned int *p = (unsigned int *)line;
+			int col = width;
+
+			while (col >= 4) {
+				p[0] = c32;
+				p[1] = c32;
+				p[2] = c32;
+				p[3] = c32;
+				p += 4;
+				col -= 4;
+			}
+			while (col-- > 0)
+				*p++ = c32;
+			line += LINE_LEN;
+		}
+	} else if (PIXEL_SIZE == 3) {
+		unsigned char b0 = packed & 0xff;
+		unsigned char b1 = (packed >> 8) & 0xff;
+		unsigned char b2 = (packed >> 16) & 0xff;
+		unsigned char *line = (unsigned char *)cfb_fb_addrs +
+				      (unsigned int)y * LINE_LEN + (unsigned int)x * 3u;
+
+		for (row = 0; row < height; row++) {
+			unsigned char *p = line;
+			int col;
+
 			for (col = 0; col < width; col++) {
-				p[0] = color & 0xff;
-				p[1] = (color >> 8) & 0xff;
-				p[2] = (color >> 16) & 0xff;
+				p[0] = b0;
+				p[1] = b1;
+				p[2] = b2;
 				p += 3;
 			}
-		} else if (PIXEL_SIZE == 2) {
-			unsigned short *p = (unsigned short *)line + x;
+			line += LINE_LEN;
+		}
+	} else if (PIXEL_SIZE == 2) {
+		unsigned short c16 = (unsigned short)packed;
+		unsigned char *line = (unsigned char *)cfb_fb_addrs +
+				      (unsigned int)y * LINE_LEN + (unsigned int)x * 2u;
+
+		for (row = 0; row < height; row++) {
+			unsigned short *p = (unsigned short *)line;
+			int col;
+
 			for (col = 0; col < width; col++)
-				p[col] = (unsigned short)color;
+				p[col] = c16;
+			line += LINE_LEN;
 		}
 	}
 }
 
-static void novalk_draw_glyph(int x, int y, int scale, unsigned int fg,
-			      unsigned int bg, unsigned char ch)
+static void novalk_draw_glyph_fast(int x, int y, int scale, unsigned int fg,
+				   unsigned int bg, int transparent,
+				   unsigned char ch)
 {
 	const unsigned char *glyph = mtk_vdo_fntdata + (unsigned int)ch * MTK_VFH;
 	int screen_w = (int)SIZE_X;
 	int screen_h = (int)SIZE_Y;
 	int row, col, dy, dx;
+	unsigned int fg32 = fg | 0xFF000000;
+	unsigned int bg32 = bg | 0xFF000000;
+
+	if (x >= screen_w || y >= screen_h ||
+	    x + MTK_VFW * scale <= 0 || y + MTK_VFH * scale <= 0)
+		return;
 
 	for (row = 0; row < MTK_VFH; row++) {
 		unsigned char bits = glyph[row];
 
-		for (col = 0; col < MTK_VFW; col++) {
-			unsigned int color = (bits & (0x80 >> col)) ? fg : bg;
+		if (transparent && !bits)
+			continue;
 
-			for (dy = 0; dy < scale; dy++) {
-				int py = y + row * scale + dy;
+		for (dy = 0; dy < scale; dy++) {
+			int py = y + row * scale + dy;
+			unsigned char *line;
 
-				if (py < 0 || py >= screen_h)
-					continue;
+			if (py < 0 || py >= screen_h)
+				continue;
 
-				for (dx = 0; dx < scale; dx++) {
-					int px = x + col * scale + dx;
+			line = (unsigned char *)cfb_fb_addrs +
+			       (unsigned int)py * LINE_LEN;
 
-					if (px < 0 || px >= screen_w)
+			if (PIXEL_SIZE == 4) {
+				unsigned int *rowp = (unsigned int *)line;
+
+				for (col = 0; col < MTK_VFW; col++) {
+					int on = (bits & (0x80 >> col)) != 0;
+					unsigned int c32;
+					int px0;
+
+					if (transparent && !on)
 						continue;
+					c32 = on ? fg32 : bg32;
+					px0 = x + col * scale;
+					for (dx = 0; dx < scale; dx++) {
+						int px = px0 + dx;
+						if (px >= 0 && px < screen_w)
+							rowp[px] = c32;
+					}
+				}
+			} else if (PIXEL_SIZE == 2) {
+				unsigned short *rowp = (unsigned short *)line;
 
-					novalk_write_pixel(px, py, color);
+				for (col = 0; col < MTK_VFW; col++) {
+					int on = (bits & (0x80 >> col)) != 0;
+					unsigned short c16;
+					int px0;
+
+					if (transparent && !on)
+						continue;
+					c16 = (unsigned short)(on ? fg : bg);
+					px0 = x + col * scale;
+					for (dx = 0; dx < scale; dx++) {
+						int px = px0 + dx;
+						if (px >= 0 && px < screen_w)
+							rowp[px] = c16;
+					}
+				}
+			} else if (PIXEL_SIZE == 3) {
+				for (col = 0; col < MTK_VFW; col++) {
+					int on = (bits & (0x80 >> col)) != 0;
+					unsigned int c;
+					int px0;
+
+					if (transparent && !on)
+						continue;
+					c = on ? fg : bg;
+					px0 = x + col * scale;
+					for (dx = 0; dx < scale; dx++) {
+						int px = px0 + dx;
+						if (px >= 0 && px < screen_w) {
+							unsigned char *p = line + px * 3;
+							p[0] = c & 0xff;
+							p[1] = (c >> 8) & 0xff;
+							p[2] = (c >> 16) & 0xff;
+						}
+					}
 				}
 			}
 		}
@@ -1288,8 +1415,24 @@ void video_draw_text(int x, int y, int scale, unsigned int fg,
 	bgc = novalk_pack_color(bg);
 
 	for (i = 0; s[i]; i++)
-		novalk_draw_glyph(x + i * MTK_VFW * scale, y, scale,
-				  fgc, bgc, (unsigned char)s[i]);
+		novalk_draw_glyph_fast(x + i * MTK_VFW * scale, y, scale,
+				       fgc, bgc, 0, (unsigned char)s[i]);
+}
+
+void video_draw_text_transparent(int x, int y, int scale, unsigned int fg,
+				 const char *s)
+{
+	unsigned int fgc;
+	int i;
+
+	if (!pGD || !cfb_fb_addrs || !s || scale < 1)
+		return;
+
+	fgc = novalk_pack_color(fg);
+
+	for (i = 0; s[i]; i++)
+		novalk_draw_glyph_fast(x + i * MTK_VFW * scale, y, scale,
+				       fgc, 0, 1, (unsigned char)s[i]);
 }
 
 int video_text_width(int scale, const char *s)

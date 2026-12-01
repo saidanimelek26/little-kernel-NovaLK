@@ -1,42 +1,3 @@
-/*
- * NovaLK Fastboot screen (Realme C21 / RMX3201).
- *
- * The boot menu draws the three option cards with dev/video/mtk_cfb.c
- * primitives; this file reuses the exact same palette, font scales and
- * spacing rules so that entering fastboot keeps the NovaLK identity
- * instead of dropping to a black screen (or the stock MTK
- * "Select Boot Mode:" list).
- *
- * Layout (720 x 1600 reference):
- *
- *        Nova LK                    <- accent + text, scale 5
- *   Developed by Melek Saidani      <- dim + accent, scale 2
- *      FASTBOOT MODE                <- accent, scale 2
- *   REALME C21  -  RMX3201          <- dim, scale 2
- *          ----                     <- accent bar
- *
- *   +--------------------------+
- *   |        FASTBOOT          |    <- hero card, scale 4
- *   | USB / bootloader iface   |
- *   +--------------------------+
- *
- *   +--------------------------+
- *   | DEVICE INFO              |    <- only values actually read from the
- *   | STATE        UNLOCKED    |       device are listed; a value that
- *   | ANDROID      11 (2021-09)|       cannot be read leaves no row
- *   | SERIAL       ...         |       behind and the card shrinks
- *   | ...                      |
- *   +--------------------------+
- *
- *   +--------------------------+
- *   | (o)  WAITING FOR USB     |    <- status card, repainted when the
- *   |      plug the cable ...  |       UDC reports online/offline
- *   +--------------------------+
- *   ----------------------------
- *        fastboot devices        <- accent
- *     [RECOVERY] [POWER OFF]  <- small reboot buttons
- */
-
 #include <string.h>
 #include <printf.h>
 #include <sys/types.h>
@@ -54,110 +15,43 @@
 #include <dev/tpd.h>
 #include <target/cust_tpd.h>
 #endif
+#include "lock_store.h"
+#include "nova_gfx.h"
+#include "nova_input.h"
 
-/* Font scales, same values as the boot menu. */
-#define UI_TITLE_SCALE	5	/* 40 x 80 */
-#define UI_HERO_SCALE	4	/* 32 x 64 */
-#define UI_TEXT_SCALE	2	/* 16 x 32 */
+extern char sn_buf[];
+extern int get_bat_volt(int times);
+extern unsigned get_unlocked_status(void);
+extern kal_bool pmic_chrdet_status(void);
 
-/* NovaLK palette, 0x00RRGGBB (identical to boot_menu.c). */
-#define NOVA_BG		0x0A0F1A
-#define NOVA_SURFACE	0x141E33
-#define NOVA_SURFACE_SEL 0x0F3A52
-#define NOVA_BORDER	0x26385A
-#define NOVA_ACCENT	0x2ED3FF
-#define NOVA_TEXT	0xF2F7FF
-#define NOVA_TEXT_DIM	0x8FA6C4
+#define FB_INFO_MAX	7
+#define FB_LOG_MAX	3
 
-#define UI_FONT_H	16
-
-/* Fixed block heights. */
-#define UI_HERO_H	210
-#define UI_STATUS_H	190
-#define UI_CARD_MAX_W	620
-#define UI_CARD_MARGIN	40
-
-/* Device info card metrics. */
-#define UI_INFO_TITLE_H	(UI_FONT_H * UI_TEXT_SCALE)
-#define UI_INFO_TOP	20
-#define UI_INFO_TITLE_GAP 8
-#define UI_INFO_ROW_H	38
-#define UI_INFO_BOTTOM	20
-#define UI_INFO_LABEL_W	190
-#define UI_INFO_MAX_ROWS 8
-
-static int g_ui_shown;
-static int g_ui_usb;
-
-static int g_status_x, g_status_y, g_status_w;
-
-/* Values read from the device at show time (never hardcoded). */
-struct ui_info_row {
+struct fb_info_row {
 	const char *label;
-	char value[44];
+	char value[40];
 	u32 color;
 };
 
-static struct ui_info_row g_info[UI_INFO_MAX_ROWS];
+enum { FB_BTN_SYSTEM = 0, FB_BTN_RECOVERY = 1, FB_BTN_POWEROFF = 2, FB_BTN_COUNT = 3 };
+
+static int g_ui_shown;
+static int g_ui_usb;
+static int g_w, g_h;
+
+static struct fb_info_row g_info[FB_INFO_MAX];
 static int g_info_count;
-static int g_info_x, g_info_y, g_info_w, g_info_h;
 
-/*
- * Sources outside this file.  These are the very same values the fastboot
- * protocol publishes, so the screen and "fastboot getvar all" never
- * disagree.
- */
-extern char sn_buf[];			/* set by set_serial_num() before us */
-extern int get_bat_volt(int times);	/* mV */
-extern unsigned get_unlocked_status(void);
+static char g_cmd_log[FB_LOG_MAX][44];
+static int g_cmd_count;
 
-static void ui_text_center(int cx, int y, int scale, u32 fg, u32 bg,
-			   const char *s)
-{
-	video_draw_text(cx - video_text_width(scale, s) / 2, y, scale,
-			fg, bg, s);
-}
+static struct nova_rect g_hero_r;
+static struct nova_rect g_info_r;
+static struct nova_rect g_usb_r;
+static struct nova_rect g_log_r;
+static struct nova_rect g_btn_r[FB_BTN_COUNT];
 
-static void ui_card(int x, int y, int w, int h, u32 fill, u32 border)
-{
-	video_fill_rect(fill, x, y, w, h);
-
-	if (!border)
-		return;
-
-	/* 2 px hairline frame, the same weight the boot menu uses for its
-	 * selected card. */
-	video_fill_rect(border, x, y, w, 2);
-	video_fill_rect(border, x, y + h - 2, w, 2);
-	video_fill_rect(border, x, y, 2, h);
-	video_fill_rect(border, x + w - 2, y, 2, h);
-}
-
-/* ------------------------------------------------------------------ */
-/* Real device information                                            */
-/* ------------------------------------------------------------------ */
-
-static void ui_info_add(const char *label, const char *value, u32 color)
-{
-	if (g_info_count >= UI_INFO_MAX_ROWS)
-		return;
-
-	if (!value || !value[0])
-		return;
-
-	g_info[g_info_count].label = label;
-	g_info[g_info_count].color = color;
-	snprintf(g_info[g_info_count].value,
-		 sizeof(g_info[g_info_count].value), "%s", value);
-	g_info_count++;
-}
-
-/*
- * Android release, decoded from the boot image header that sits on the
- * device ("os_version", the same value the kernel build encodes).
- * Nothing is shown when the header cannot be read or does not parse.
- */
-static void ui_copy_str(char *out, int out_len, const char *in, int in_len)
+static void fb_copy_str(char *out, int out_len, const char *in, int in_len)
 {
 	int i;
 
@@ -170,177 +64,162 @@ static void ui_copy_str(char *out, int out_len, const char *in, int in_len)
 			c = ' ';
 		out[i] = c;
 	}
-
 	while (i > 0 && out[i - 1] == ' ')
 		i--;
-
 	out[i] = '\0';
 }
 
-static void ui_info_collect(void)
+static void fb_info_add(const char *label, const char *val, u32 col)
 {
+	if (g_info_count >= FB_INFO_MAX || !val || !val[0])
+		return;
+	g_info[g_info_count].label = label;
+	g_info[g_info_count].color = col;
+	snprintf(g_info[g_info_count].value, sizeof(g_info[g_info_count].value), "%s", val);
+	g_info_count++;
+}
+
+static void fb_info_collect(void)
+{
+	const struct nova_theme *t = gfx_theme();
 	char buf[48];
 	unsigned unlocked;
-	u32 hw;
+	u32 hw, ram;
+	int mv, pct;
 
 	g_info_count = 0;
 
-	/* Bootloader lock state: same value fastboot reports as "unlocked". */
 	unlocked = get_unlocked_status();
 	if (unlocked <= 1)
-		ui_info_add("STATE", unlocked ? "UNLOCKED" : "LOCKED",
-			    unlocked ? NOVA_ACCENT : NOVA_TEXT);
+		fb_info_add("BOOTLOADER", unlocked ? "UNLOCKED" : "LOCKED",
+			    unlocked ? t->ok : t->warn);
 
-	/* Serial from efuse / product info; hide the LK placeholder. */
 	if (sn_buf[0] && strcmp(sn_buf, "0123456789ABCDEF") != 0)
-		ui_info_add("SERIAL", sn_buf, NOVA_TEXT);
+		fb_info_add("SERIAL", sn_buf, 0xFFFFFF);
 
-	/* Preloader version is the bootloader's own build string. */
 	if (g_boot_arg) {
-		ui_copy_str(buf, sizeof(buf), g_boot_arg->pl_version,
+		fb_copy_str(buf, sizeof(buf), g_boot_arg->pl_version,
 			    sizeof(g_boot_arg->pl_version));
 		if (buf[0])
-			ui_info_add("BOOTLOADER", buf, NOVA_TEXT);
+			fb_info_add("PRELOADER", buf, 0xFFFFFF);
+	}
+
+	ram = nova_ram_total_mb();
+	if (ram > 0) {
+		snprintf(buf, sizeof(buf), "%u MB LPDDR", (unsigned)ram);
+		fb_info_add("MEMORY", buf, 0xFFFFFF);
 	}
 
 	hw = mt_get_chip_hw_ver();
 	if (hw) {
-		snprintf(buf, sizeof(buf), "0x%04X", hw);
-		ui_info_add("HW REV", buf, NOVA_TEXT);
+		snprintf(buf, sizeof(buf), "MT6765  0x%04X / 0x%04X",
+			 hw, mt_get_chip_sw_ver());
+		fb_info_add("CHIPSET", buf, 0xFFFFFF);
 	}
 
-	{
-		int mv = get_bat_volt(1);
-
-		if (mv > 0) {
-			snprintf(buf, sizeof(buf), "%d mV", mv);
-			ui_info_add("BATTERY", buf, NOVA_TEXT);
-		}
+	mv = get_bat_volt(1);
+	if (mv > 0) {
+		pct = nova_battery_percent(mv);
+		snprintf(buf, sizeof(buf), "%d mV (%d%%)%s", mv, pct,
+			 pmic_chrdet_status() == KAL_TRUE ? " CHG" : "");
+		fb_info_add("BATTERY", buf,
+			    pmic_chrdet_status() == KAL_TRUE ? t->ok : 0xFFFFFF);
 	}
+
+	fb_info_add("MENU LOCK",
+		    lockstore_enabled() ?
+		    (lockstore_type() == LOCK_PATTERN ? "PATTERN" : "PIN") : "DISABLED",
+		    lockstore_enabled() ? t->ok : t->text_dim);
 }
 
-static void ui_paint_info(void)
+static void fb_card_solid(const struct nova_rect *r, int rad, int highlighted)
 {
+	const struct nova_theme *t = gfx_theme();
+	u32 top = highlighted ? t->surface_sel : t->surface_hi;
+	u32 bot = highlighted ? t->surface : t->bg_bot;
+
+	gfx_fill_rrect_vgrad(r->x, r->y, r->w, r->h, rad, top, bot);
+	gfx_fill_rrect_alpha(r->x + 2, r->y + 2, r->w - 4, r->h / 3,
+			     rad > 2 ? rad - 2 : 0, 0xFFFFFF, 14);
+	gfx_stroke_rrect(r->x, r->y, r->w, r->h, rad,
+			 highlighted ? 2 : 1, highlighted ? t->accent : 0x5B7399);
+}
+
+static void fb_paint_usb(int online)
+{
+	const struct nova_theme *t = gfx_theme();
+	const struct nova_rect *r = &g_usb_r;
+	u32 dot_col = online ? t->ok : t->text_dim;
+
+	fb_card_solid(r, 24, online);
+	gfx_fill_circle(r->x + 42, r->y + r->h / 2, 14, online ? 0x0D4029 : 0x1E293B);
+	gfx_fill_circle(r->x + 42, r->y + r->h / 2, 8, dot_col);
+
+	gfx_draw_text(r->x + 76, r->y + 22, 2, online ? t->ok : 0xFFFFFF,
+		      online ? "USB HOST CONNECTED" : "WAITING FOR USB CABLE");
+	gfx_draw_text(r->x + 76, r->y + 62, 2, t->text_dim,
+		      online ? "Ready for fastboot commands"
+			     : "Connect phone to PC via USB");
+}
+
+static void fb_paint_console(void)
+{
+	const struct nova_theme *t = gfx_theme();
+	const struct nova_rect *r = &g_log_r;
 	int i;
 
-	if (!g_info_count)
+	fb_card_solid(r, 24, 0);
+	gfx_draw_text(r->x + 24, r->y + 18, 2, t->accent, "ACTIVITY CONSOLE");
+
+	if (!g_cmd_count) {
+		gfx_draw_text(r->x + 24, r->y + 62, 2, t->text_dim,
+			      "> fastboot devices");
+		gfx_draw_text(r->x + 24, r->y + 98, 2, t->text_dim,
+			      "> fastboot oem novalk-info");
 		return;
+	}
 
-	ui_card(g_info_x, g_info_y, g_info_w, g_info_h, NOVA_SURFACE,
-		NOVA_BORDER);
+	for (i = 0; i < g_cmd_count && i < FB_LOG_MAX; i++) {
+		char line[50];
+		int is_latest = (i == g_cmd_count - 1);
 
-	video_draw_text(g_info_x + 24, g_info_y + UI_INFO_TOP, UI_TEXT_SCALE,
-			NOVA_ACCENT, NOVA_SURFACE, "DEVICE INFO");
-
-	for (i = 0; i < g_info_count; i++) {
-		int ry = g_info_y + UI_INFO_TOP + UI_INFO_TITLE_H +
-			 UI_INFO_TITLE_GAP + i * UI_INFO_ROW_H;
-
-		video_draw_text(g_info_x + 24, ry, UI_TEXT_SCALE,
-				NOVA_TEXT_DIM, NOVA_SURFACE,
-				g_info[i].label);
-		video_draw_text(g_info_x + 24 + UI_INFO_LABEL_W, ry,
-				UI_TEXT_SCALE, g_info[i].color, NOVA_SURFACE,
-				g_info[i].value);
+		snprintf(line, sizeof(line), "> %s", g_cmd_log[i]);
+		gfx_draw_text_clip(r->x + 24, r->y + 56 + i * 36, r->w - 48, 2,
+				   is_latest ? t->ok : t->text_dim, line);
 	}
 }
 
-/* Status card: painted at show time and repainted on UDC events. */
-static void ui_paint_status(int online)
+static void fb_paint_button(int idx, int pressed)
 {
-	int x = g_status_x;
-	int y = g_status_y;
-	int w = g_status_w;
-	u32 fill = online ? NOVA_SURFACE_SEL : NOVA_SURFACE;
-	u32 frame = online ? NOVA_ACCENT : NOVA_BORDER;
-	int dot = 20;
-	int dot_x = x + 44;
-	int dot_y = y + 52 + (UI_FONT_H * UI_TEXT_SCALE - dot) / 2;
-	int text_x = dot_x + dot + 24;
+	static const char *const lbl[FB_BTN_COUNT] = { "SYSTEM", "RECOVERY", "POWER OFF" };
+	static const int ico[FB_BTN_COUNT] = { ICON_SYSTEM, ICON_RECOVERY, ICON_POWER };
+	static const u32 top[FB_BTN_COUNT] = { 0x22C55E, 0xF59E0B, 0xEF4444 };
+	static const u32 bot[FB_BTN_COUNT] = { 0x059669, 0xEA580C, 0xB91C1C };
+	const struct nova_rect *r = &g_btn_r[idx];
 
-	ui_card(x, y, w, UI_STATUS_H, fill, frame);
-
-	if (online) {
-		video_fill_rect(NOVA_ACCENT, dot_x, dot_y, dot, dot);
-	} else {
-		/* Hollow dot: idle, waiting for the host. */
-		video_fill_rect(frame, dot_x, dot_y, dot, dot);
-		video_fill_rect(fill, dot_x + 4, dot_y + 4, dot - 8, dot - 8);
-	}
-
-	video_draw_text(text_x, y + 52, UI_TEXT_SCALE,
-			online ? NOVA_TEXT : NOVA_TEXT_DIM, fill,
-			online ? "USB CONNECTED" : "WAITING FOR USB");
-	video_draw_text(text_x, y + 52 + UI_FONT_H * UI_TEXT_SCALE + 16,
-			UI_TEXT_SCALE, NOVA_TEXT_DIM, fill,
-			online ? "ready for fastboot commands"
-			       : "plug the cable into a computer");
-}
-
-/* ------------------------------------------------------------------ */
-/* Reboot buttons                                                     */
-/* ------------------------------------------------------------------ */
-
-#define UI_BTN_H	72
-#define UI_BTN_W	250
-#define UI_BTN_GAP	24
-
-enum { BTN_RECOVERY = 0, BTN_POWEROFF = 1, BTN_COUNT = 2 };
-
-static const char *const g_btn_label[BTN_COUNT] = { "RECOVERY", "POWER OFF" };
-static int g_btn_x[BTN_COUNT], g_btn_y;
-
-static void ui_paint_button(int idx, int pressed)
-{
-	u32 fill = pressed ? NOVA_SURFACE_SEL : NOVA_SURFACE;
-	u32 frame = pressed ? NOVA_ACCENT : NOVA_BORDER;
-	int x = g_btn_x[idx];
-	int y = g_btn_y;
-	int tw = video_text_width(UI_TEXT_SCALE, g_btn_label[idx]);
-
-	ui_card(x, y, UI_BTN_W, UI_BTN_H, fill, frame);
-	video_draw_text(x + (UI_BTN_W - tw) / 2,
-			y + (UI_BTN_H - UI_FONT_H * UI_TEXT_SCALE) / 2,
-			UI_TEXT_SCALE, pressed ? NOVA_ACCENT : NOVA_TEXT, fill,
-			g_btn_label[idx]);
+	fb_card_solid(r, 24, pressed);
+	gfx_draw_app_icon(r->x + (r->w - 64) / 2, r->y + 16, 64,
+			  ico[idx], top[idx], bot[idx], pressed);
+	gfx_draw_text_center(r->x + r->w / 2, r->y + 92, 2, 0xFFFFFF, lbl[idx]);
 }
 
 #ifdef MTK_TPD_SUPPORT
-static int ui_btn_hit(int x, int y)
+static void fb_action(int idx)
 {
 	int i;
 
-	for (i = 0; i < BTN_COUNT; i++) {
-		if (x >= g_btn_x[i] && x < g_btn_x[i] + UI_BTN_W &&
-		    y >= g_btn_y && y < g_btn_y + UI_BTN_H)
-			return i;
+	nova_haptic_confirm();
+	udc_stop();
+	mdelay(400);
+
+	if (idx == FB_BTN_SYSTEM) {
+		Set_Clr_RTC_PDN1_bit13(false);
+		Set_RTC_Recovery_Mode(false);
+		mtk_arch_reset(1);
+		return;
 	}
 
-	return -1;
-}
-
-extern kal_bool pmic_chrdet_status(void);
-
-/*
- * RECOVERY: ask the next boot to go straight to recovery.  Android's own
- * "reboot recovery" request (RTC recovery bit alone) is deliberately ignored
- * by boot_mode_select(), so this uses a marker only NovaLK produces: the
- * recovery bit together with the fastboot bit.  boot_mode_select() turns it
- * into the same RECOVERY_BOOT the boot menu entry selects.
- *
- * POWER OFF: pull PWRBB low.  With a charger or USB cable attached the PMIC
- * cannot stay off, so (like the stock LK) fall back to a reset, which ends
- * in the charger-only boot path.
- */
-static void ui_reboot(int idx)
-{
-	int i;
-
-	/* Disconnect USB first so the host does not hang on a dead device. */
-	udc_stop();
-	mdelay(500);
-
-	if (idx == BTN_RECOVERY) {
+	if (idx == FB_BTN_RECOVERY) {
 		Set_RTC_Recovery_Mode(1);
 		Set_Clr_RTC_PDN1_bit13(true);
 		mtk_arch_reset(1);
@@ -356,15 +235,11 @@ static void ui_reboot(int idx)
 	mtk_arch_reset(0);
 }
 
-/*
- * The fastboot screen has no event loop of its own, so a small thread polls
- * the touch controller.  If the boot menu already brought touch up this only
- * reuses it; when fastboot was entered with the keys it brings it up here.
- */
-static int ui_touch_thread(void *arg)
+static int fb_touch_thread(void *arg)
 {
-	int latched = 1;	/* ignore a finger already on the glass */
-	int tx, ty;
+	int latched = 1;
+	int miss = 0;
+	int tx, ty, i;
 
 	(void)arg;
 
@@ -372,32 +247,33 @@ static int ui_touch_thread(void *arg)
 		return 0;
 
 	for (;;) {
+		nova_haptic_service();
 		if (tpd_read(&tx, &ty) == 1) {
+			miss = 0;
 			if (!latched) {
-				int sx = tx * video_screen_width() /
-					 TPD_PANEL_WIDTH;
-				int sy = ty * video_screen_height() /
-					 TPD_PANEL_HEIGHT;
-				int hit = ui_btn_hit(sx, sy);
+				int sx = tx * g_w / TPD_PANEL_WIDTH;
+				int sy = ty * g_h / TPD_PANEL_HEIGHT;
 
 				latched = 1;
-				if (hit >= 0) {
-					ui_paint_button(hit, 1);
-					video_refresh();
-					ui_reboot(hit);
+				for (i = 0; i < FB_BTN_COUNT; i++) {
+					if (!nova_inside(&g_btn_r[i], sx, sy))
+						continue;
+					fb_paint_button(i, 1);
+					gfx_present();
+					fb_action(i);
+					break;
 				}
 			}
-		} else {
+		} else if (latched && ++miss >= 4) {
 			latched = 0;
 		}
-
-		thread_sleep(20);
+		thread_sleep(16);
 	}
 
 	return 0;
 }
 
-static void ui_touch_start(void)
+static void fb_touch_start(void)
 {
 	static int started;
 	thread_t *t;
@@ -405,8 +281,8 @@ static void ui_touch_start(void)
 	if (started)
 		return;
 
-	t = thread_create("novalk_touch", ui_touch_thread, NULL,
-			 DEFAULT_PRIORITY, 16 * 1024);
+	t = thread_create("novalk_fb_touch", fb_touch_thread, NULL,
+			  DEFAULT_PRIORITY, 16 * 1024);
 	if (!t)
 		return;
 
@@ -417,140 +293,106 @@ static void ui_touch_start(void)
 
 void novalk_fastboot_ui_show(void)
 {
-	int w, h, card_w, card_x;
-	int title_h = UI_FONT_H * UI_TITLE_SCALE;
-	int line_h = UI_FONT_H * UI_TEXT_SCALE;
-	int hero_h = UI_HERO_H;
-	int info_h;
-	int content, top, y, hero_y, x, nova_w, lk_w;
+	const struct nova_theme *t;
+	struct novalk_prefs prefs;
+	int mx = 32, cw, y, i;
+	int bw, gap = 16;
 
-	w = video_screen_width();
-	h = video_screen_height();
-	if (w <= 0 || h <= 0)
+	mt65xx_backlight_on();
+	lockstore_init();
+	lockstore_get_prefs(&prefs);
+	gfx_set_theme(prefs.theme_id);
+	nova_haptic_set_enabled(prefs.haptics);
+	novalk_backlight_set_percent(prefs.brightness);
+
+	if (gfx_init(0) != 0)
 		return;
 
-	/* Make sure the frame is visible even when fastboot was entered
-	 * straight from a key press and the LCM left the backlight off. */
-	mt65xx_backlight_on();
+	t = gfx_theme();
+	g_w = gfx_width();
+	g_h = gfx_height();
+	cw = g_w - 2 * mx;
 
-	card_w = w - 2 * UI_CARD_MARGIN;
-	if (card_w > UI_CARD_MAX_W)
-		card_w = UI_CARD_MAX_W;
-	card_x = (w - card_w) / 2;
+	fb_info_collect();
 
-	ui_info_collect();
-	info_h = 0;
-	if (g_info_count)
-		info_h = UI_INFO_TOP + UI_INFO_TITLE_H + UI_INFO_TITLE_GAP +
-			 g_info_count * UI_INFO_ROW_H + UI_INFO_BOTTOM;
+	gfx_draw_wallpaper();
+	gfx_draw_status_bar("FASTBOOT", 0);
 
-	content = title_h + 18 + line_h + 10 +
-		  line_h + 8 + line_h + 26 + 4 + 80 +
-		  hero_h + 36 +
-		  (info_h ? info_h + 28 : 0) +
-		  UI_STATUS_H + 64 + 2 + 28 + line_h + 28 + UI_BTN_H;
-
-	top = (h - content) / 2;
-	if (top < 40)
-		top = 40;
-
-	video_fill_rect(NOVA_BG, 0, 0, w, h);
-
-	/* ---------------- brand ---------------- */
-	y = top;
-
-	nova_w = video_text_width(UI_TITLE_SCALE, "Nova");
-	lk_w = video_text_width(UI_TITLE_SCALE, "LK");
-	x = (w - (nova_w + lk_w)) / 2;
-
-	video_draw_text(x, y, UI_TITLE_SCALE, NOVA_ACCENT, NOVA_BG, "Nova");
-	video_draw_text(x + nova_w, y, UI_TITLE_SCALE, NOVA_TEXT, NOVA_BG,
-			"LK");
-
-	y += title_h + 18;
-
-	/* "Developed by" in dim, the name in accent. */
+	y = NOVA_STATUS_BAR_H + 22;
 	{
-		int prefix_w = video_text_width(UI_TEXT_SCALE,
-						NOVALK_CREDIT_PREFIX);
-		int name_w = video_text_width(UI_TEXT_SCALE,
-					      NOVALK_CREDIT_NAME);
-		int cx = (w - (prefix_w + name_w)) / 2;
+		int nw = gfx_text_width(4, "Nova");
+		int lw = gfx_text_width(4, "LK");
+		int bx = (g_w - (nw + lw)) / 2;
+		int pw = gfx_text_width(2, NOVALK_CREDIT_PREFIX);
+		int cw2 = gfx_text_width(2, NOVALK_CREDIT_NAME);
+		int cx = (g_w - (pw + cw2)) / 2;
 
-		video_draw_text(cx, y, UI_TEXT_SCALE, NOVA_TEXT_DIM, NOVA_BG,
-				NOVALK_CREDIT_PREFIX);
-		video_draw_text(cx + prefix_w, y, UI_TEXT_SCALE, NOVA_ACCENT,
-				NOVA_BG, NOVALK_CREDIT_NAME);
+		gfx_draw_text_shadow(bx, y, 4, t->accent, "Nova");
+		gfx_draw_text_shadow(bx + nw, y, 4, 0xFFFFFF, "LK");
+		y += 72;
+		gfx_draw_text(cx, y, 2, t->text_dim, NOVALK_CREDIT_PREFIX);
+		gfx_draw_text(cx + pw, y, 2, t->accent, NOVALK_CREDIT_NAME);
+		y += 46;
 	}
 
-	y += line_h + 10;
+	g_hero_r.x = mx;
+	g_hero_r.y = y;
+	g_hero_r.w = cw;
+	g_hero_r.h = 136;
+	gfx_draw_glass_panel(&g_hero_r, 26, 195, 1);
+	gfx_draw_app_icon(g_hero_r.x + 24, g_hero_r.y + 24, 88,
+			  ICON_FASTBOOT, 0x2563EB, 0x06B6D4, 0);
+	gfx_draw_text_shadow(g_hero_r.x + 134, g_hero_r.y + 26, 3, 0xFFFFFF, "FASTBOOT MODE");
+	gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, t->accent,
+		      "REALME C21  -  USB FASTBOOT");
+	y += g_hero_r.h + 22;
 
-	ui_text_center(w / 2, y, UI_TEXT_SCALE, NOVA_ACCENT, NOVA_BG,
-		       "FASTBOOT MODE");
-	y += line_h + 8;
+	g_info_r.x = mx;
+	g_info_r.y = y;
+	g_info_r.w = cw;
+	g_info_r.h = 68 + g_info_count * 42 + 16;
+	gfx_draw_glass_panel(&g_info_r, 26, 175, 0);
+	gfx_draw_text(g_info_r.x + 24, g_info_r.y + 20, 2, t->accent, "DEVICE TELEMETRY");
+	for (i = 0; i < g_info_count; i++) {
+		int ry = g_info_r.y + 64 + i * 42;
 
-	ui_text_center(w / 2, y, UI_TEXT_SCALE, NOVA_TEXT_DIM, NOVA_BG,
-		       "REALME C21  -  RMX3201");
-	y += line_h + 26;
+		gfx_draw_text(g_info_r.x + 24, ry, 2, t->text_dim, g_info[i].label);
+		gfx_draw_text_right(g_info_r.x + g_info_r.w - 24, ry, 2,
+				    g_info[i].color, g_info[i].value);
+	}
+	y += g_info_r.h + 22;
 
-	video_fill_rect(NOVA_ACCENT, w / 2 - 60, y, 120, 4);
-	y += 4 + 80;
+	g_usb_r.x = mx;
+	g_usb_r.y = y;
+	g_usb_r.w = cw;
+	g_usb_r.h = 114;
+	fb_paint_usb(g_ui_usb);
+	y += g_usb_r.h + 22;
 
-	/* ---------------- hero card ---------------- */
-	hero_y = y;
-	ui_card(card_x, hero_y, card_w, hero_h, NOVA_SURFACE, 0);
-	ui_text_center(w / 2, hero_y + 52, UI_HERO_SCALE, NOVA_TEXT,
-		       NOVA_SURFACE, "FASTBOOT");
-	ui_text_center(w / 2, hero_y + 52 + UI_FONT_H * UI_HERO_SCALE + 30,
-		       UI_TEXT_SCALE, NOVA_TEXT_DIM, NOVA_SURFACE,
-		       "USB / bootloader interface");
-	y += hero_h + 36;
+	g_log_r.x = mx;
+	g_log_r.y = y;
+	g_log_r.w = cw;
+	g_log_r.h = 176;
+	fb_paint_console();
+	y += g_log_r.h + 26;
 
-	/* ---------------- device info card ---------------- */
-	if (info_h) {
-		g_info_x = card_x;
-		g_info_y = y;
-		g_info_w = card_w;
-		g_info_h = info_h;
-		ui_paint_info();
-		y += info_h + 28;
+	bw = (cw - (FB_BTN_COUNT - 1) * gap) / FB_BTN_COUNT;
+	for (i = 0; i < FB_BTN_COUNT; i++) {
+		g_btn_r[i].x = mx + i * (bw + gap);
+		g_btn_r[i].y = y;
+		g_btn_r[i].w = bw;
+		g_btn_r[i].h = 136;
+		fb_paint_button(i, 0);
 	}
 
-	/* ---------------- USB status card ---------------- */
-	g_status_x = card_x;
-	g_status_y = y;
-	g_status_w = card_w;
-	ui_paint_status(g_ui_usb);
-	y += UI_STATUS_H + 64;
-
-	/* ---------------- footer ---------------- */
-	video_fill_rect(NOVA_BORDER, card_x, y, card_w, 2);
-	y += 28;
-
-	ui_text_center(w / 2, y, UI_TEXT_SCALE, NOVA_ACCENT, NOVA_BG,
-		       "fastboot devices");
-	y += line_h + 28;
-
-	/* Two small reboot buttons side by side: recovery and power off. */
-	g_btn_y = y;
-	g_btn_x[BTN_RECOVERY] = w / 2 - UI_BTN_GAP / 2 - UI_BTN_W;
-	g_btn_x[BTN_POWEROFF] = w / 2 + UI_BTN_GAP / 2;
-	ui_paint_button(BTN_RECOVERY, 0);
-	ui_paint_button(BTN_POWEROFF, 0);
-
-	video_refresh();
-
+	gfx_present_full();
 	g_ui_shown = 1;
 
 #ifdef MTK_TPD_SUPPORT
-	ui_touch_start();
+	fb_touch_start();
 #endif
 }
 
-/*
- * Called from the fastboot UDC notify callback.  Only the status card is
- * repainted, so a connect/disconnect never flashes the whole screen.
- */
 void novalk_fastboot_ui_usb(int online)
 {
 	if (!g_ui_shown)
@@ -561,6 +403,29 @@ void novalk_fastboot_ui_usb(int online)
 		return;
 
 	g_ui_usb = online;
-	ui_paint_status(online);
-	video_refresh();
+	fb_paint_usb(online);
+	gfx_present();
+}
+
+void novalk_fastboot_ui_cmd(const char *cmd)
+{
+	int i;
+
+	if (!cmd || !cmd[0])
+		return;
+
+	if (g_cmd_count < FB_LOG_MAX) {
+		snprintf(g_cmd_log[g_cmd_count], sizeof(g_cmd_log[0]), "%s", cmd);
+		g_cmd_count++;
+	} else {
+		for (i = 0; i < FB_LOG_MAX - 1; i++)
+			memcpy(g_cmd_log[i], g_cmd_log[i + 1], sizeof(g_cmd_log[0]));
+		snprintf(g_cmd_log[FB_LOG_MAX - 1], sizeof(g_cmd_log[0]), "%s", cmd);
+	}
+
+	if (!g_ui_shown)
+		return;
+
+	fb_paint_console();
+	gfx_present();
 }

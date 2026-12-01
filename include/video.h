@@ -40,10 +40,17 @@ void video_set_default_color(void);
 int  video_screen_width(void);
 int  video_screen_height(void);
 void video_refresh(void);
+void video_flush_region(int y, int height);
+void *video_fb_addr(void);
+unsigned int video_fb_pitch(void);
+unsigned int video_fb_bpp(void);
+const unsigned char *video_font_data(void);
 
 void video_fill_rect(unsigned int color, int x, int y, int width, int height);
 void video_draw_text(int x, int y, int scale, unsigned int fg,
 		     unsigned int bg, const char *s);
+void video_draw_text_transparent(int x, int y, int scale, unsigned int fg,
+				 const char *s);
 int  video_text_width(int scale, const char *s);
 
 #endif

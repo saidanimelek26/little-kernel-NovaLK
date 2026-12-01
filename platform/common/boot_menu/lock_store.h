@@ -65,7 +65,24 @@ u32 lockstore_fail_count(void);
 void lockstore_note_fail(void);
 void lockstore_note_ok(void);
 
-/* Syntax check of a credential for a given type (1 = acceptable). */
 int lockstore_cred_valid(int type, const char *cred);
+
+#define NOVALK_THEME_COUNT	5
+
+struct novalk_prefs {
+	u32 magic;
+	u8  theme_id;
+	u8  brightness;
+	u8  haptics;
+	u8  boot_timeout;
+	u8  touch_diag;
+	u8  snake_walls;
+	u16 snake_best;
+	u16 game2048_best;
+	u16 pacman_best;
+};
+
+void lockstore_get_prefs(struct novalk_prefs *out);
+int  lockstore_save_prefs(const struct novalk_prefs *in);
 
 #endif /* NOVALK_LOCK_STORE_H */

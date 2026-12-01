@@ -7,60 +7,22 @@
 * any reproduction, modification, use or disclosure of MediaTek Software,
 * and information contained herein, in whole or in part, shall be strictly prohibited.
 */
-/* MediaTek Inc. (C) 2019. All rights reserved.
-*
-* BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
-* THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
-* RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER ON
-* AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL WARRANTIES,
-* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED WARRANTIES OF
-* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR NONINFRINGEMENT.
-* NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH RESPECT TO THE
-* SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY, INCORPORATED IN, OR
-* SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES TO LOOK ONLY TO SUCH
-* THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO. RECEIVER EXPRESSLY ACKNOWLEDGES
-* THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES
-* CONTAINED IN MEDIATEK SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK
-* SOFTWARE RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
-* STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S ENTIRE AND
-* CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE RELEASED HEREUNDER WILL BE,
-* AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE MEDIATEK SOFTWARE AT ISSUE,
-* OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE CHARGE PAID BY RECEIVER TO
-* MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
-
-*
-* The following software/firmware and/or related documentation ("MediaTek Software")
-* have been modified by MediaTek Inc. All revisions are subject to any receiver\'s
-* applicable license agreements with MediaTek Inc.
-*/
-
-/*
- * NovaLK boot menu.
- *
- * Three options only, drawn with the absolute-pixel primitives added to
- * dev/video/mtk_cfb.c (video_fill_rect / video_draw_text / video_refresh):
- *
- *   1. Reboot to Fastboot
- *   2. Boot to System      <- default, selected by the timeout
- *   3. Reboot to Recovery
- *
- * Input:
- *   - touch: tap directly on a card (Himax HX83112A, see dev/tpd.h)
- *   - keys : VOLUME_UP / VOLUME_DOWN move, POWER confirms
- *   - no timeout: the menu waits until an option is confirmed
- *
- * The menu never changes the boot decision made earlier by
- * boot_mode_select(); it only sets g_boot_mode when the user confirms.
- */
+/* MediaTek Inc. (C) 2019. All rights reserved. */
 
 #include <compiler.h>
 #include <debug.h>
 #include <err.h>
+#include <string.h>
+#include <printf.h>
+#include <sys/types.h>
 #include <platform/mt_typedefs.h>
 #include <platform/boot_mode.h>
 #include <platform/mtk_key.h>
-#include <string.h>
-#include <sys/types.h>
+#include <platform/mt_leds.h>
+#include <platform/mt_gpt.h>
+#include <platform/mt_rtc.h>
+#include <platform/mtk_wdt.h>
+#include <platform/timer.h>
 #include <target/cust_key.h>
 #include <video.h>
 #include <boot_menu.h>
@@ -68,344 +30,249 @@
 #include <dev/tpd.h>
 #include <target/cust_tpd.h>
 #endif
-#include <platform/mt_gpt.h>
-#include <platform/timer.h>
+#include "lock_store.h"
+#include "nova_gfx.h"
+#include "nova_input.h"
 
-#ifndef MTK_PMIC_PWR_KEY
-#define MTK_PMIC_PWR_KEY 8
-#endif
-
-/* Font scales (the LK font is 8x16 pixels). */
-/*
- * On-screen touch diagnostics (bring-up stage, firmware CRC attempts, frame
- * counters, last raw point).  Set NOVALK_TOUCH_DIAG=0 in the project makefile
- * to hide them once touch is verified on the device.
- */
-#ifndef NOVALK_TOUCH_DIAG
-#define NOVALK_TOUCH_DIAG 1
-#endif
-
-#define TITLE_SCALE	5	/* 40 x 80  */
-#define LABEL_SCALE	3	/* 24 x 48  */
-#define DESC_SCALE	2	/* 16 x 32  */
-#define HINT_SCALE	2	/* 16 x 32  */
-
-/* NovaLK palette, 0x00RRGGBB. */
-#define NOVA_BG		0x0A0F1A
-#define NOVA_SURFACE	0x141E33
-#define NOVA_SURFACE_SEL 0x0F3A52
-#define NOVA_BORDER	0x26385A
-#define NOVA_ACCENT	0x2ED3FF
-#define NOVA_TEXT	0xF2F7FF
-#define NOVA_TEXT_DIM	0x8FA6C4
+extern kal_bool pmic_chrdet_status(void);
 
 struct boot_menu_entry {
 	u8 boot_mode;
+	int icon;
+	u32 c_top;
+	u32 c_bot;
 	const char *label;
 	const char *desc;
 };
 
 static const struct boot_menu_entry ui_entry[] = {
-	{FASTBOOT,	"Reboot to Fastboot",	"USB / bootloader"},
-	{NORMAL_BOOT,	"Boot to System",	"Start Android normally"},
-	{RECOVERY_BOOT,	"Reboot to Recovery",	"Android recovery mode"},
+	{
+		FASTBOOT, ICON_FASTBOOT, 0x2563EB, 0x06B6D4,
+		"Fastboot Mode", "USB flashing & bootloader"
+	},
+	{
+		NORMAL_BOOT, ICON_SYSTEM, 0x22C55E, 0x059669,
+		"Boot to System", "Start Android normally"
+	},
+	{
+		RECOVERY_BOOT, ICON_RECOVERY, 0xF59E0B, 0xEA580C,
+		"Recovery Mode", "System recovery & tools"
+	},
 };
 
 #define BOOT_MENU_ENTRIES	((int)countof(ui_entry))
-
-/* Preselected item: NORMAL_BOOT (also used by the timeout). */
 #define BOOT_MENU_DEFAULT_ENTRY	1
 
-/* Computed layout (pixels). */
+struct dock_item {
+	int icon;
+	u32 c_top;
+	u32 c_bot;
+	const char *label;
+};
+
+static const struct dock_item g_dock[4] = {
+	{ ICON_NOVAOS,   0x6366F1, 0xA855F7, "NovaOS" },
+	{ ICON_PACMAN,   0x1E293B, 0x0F172A, "Pac-Man" },
+	{ ICON_SECURITY, 0x10B981, 0x047857, "Lock" },
+	{ ICON_POWER,    0xEF4444, 0xB91C1C, "Power" },
+};
+
 static int g_w, g_h;
-static int g_card_x, g_card_w, g_card_h, g_card_gap, g_cards_top;
-static int g_title_y, g_subtitle_y, g_device_y, g_credit_y, g_accent_y;
-static int g_footer_y;
-/* Two small buttons under the footer hints: PLAY SNAKE and SECURITY. */
-#define MENU_BTN_W	200
-#define MENU_BTN_H	56
-#define MENU_BTN_GAP	16
-#define MENU_BTN_DY	80	/* below the first footer line */
-enum { MENU_BTN_NOVAOS = 0, MENU_BTN_SNAKE = 1, MENU_BTN_SECURITY = 2,
-       MENU_BTN_COUNT = 3 };
-#ifdef MTK_TPD_SUPPORT
 static int g_touch_ok;
-#endif
+static struct nova_rect g_cards[BOOT_MENU_ENTRIES];
+static struct nova_rect g_dock_panel;
+static struct nova_rect g_dock_btn[4];
+static int g_brand_y, g_timer_y, g_hint_y;
 
-static void novalk_draw_text_center(int cx, int y, int scale, u32 fg, u32 bg,
-				    const char *s)
+static void menu_layout(void)
 {
-	int w = video_text_width(scale, s);
+	int cw, cx, cy, ch, gap, i;
+	int dw, dx, dy, dh, dgap;
 
-	video_draw_text(cx - w / 2, y, scale, fg, bg, s);
-}
+	g_w = gfx_width();
+	g_h = gfx_height();
 
-static void novalk_layout(void)
-{
-	int title_h = 16 * TITLE_SCALE;
-	int sub_h = 16 * DESC_SCALE;
-	int cards_total;
-	int footer_h;
-	int content;
-	int top;
+	g_brand_y = NOVA_STATUS_BAR_H + 34;
 
-	g_w = video_screen_width();
-	g_h = video_screen_height();
-
-	g_card_w = g_w - 2 * 40;
-	if (g_card_w > 620)
-		g_card_w = 620;
-	g_card_x = (g_w - g_card_w) / 2;
-
-	g_card_h = 170;
-	g_card_gap = 34;
-	cards_total = BOOT_MENU_ENTRIES * g_card_h +
-		      (BOOT_MENU_ENTRIES - 1) * g_card_gap;
-
-	footer_h = 4 * (16 * HINT_SCALE + 4);
-
-	content = title_h + 16 + sub_h + 10 + sub_h + 12 + sub_h + 16 + 4 + 70 +
-		  cards_total + 90 + footer_h;
-
-	top = (g_h - content) / 2;
-	if (top < 24)
-		top = 24;
-
-	g_title_y = top;
-	g_subtitle_y = g_title_y + title_h + 16;
-	g_device_y = g_subtitle_y + sub_h + 10;
-	g_credit_y = g_device_y + sub_h + 12;
-	g_accent_y = g_credit_y + sub_h + 16;
-	g_cards_top = g_accent_y + 4 + 70;
-	g_footer_y = g_cards_top + cards_total + 90;
-}
-
-static void novalk_paint_background(void)
-{
-	video_fill_rect(NOVA_BG, 0, 0, g_w, g_h);
-}
-
-static void novalk_paint_header(void)
-{
-	int nova_w, lk_w, x;
-
-	/* Clear only the header band so the cards are not repainted. */
-	video_fill_rect(NOVA_BG, 0, 0, g_w, g_cards_top - 24);
-
-	nova_w = video_text_width(TITLE_SCALE, "Nova");
-	lk_w = video_text_width(TITLE_SCALE, "LK");
-	x = (g_w - (nova_w + lk_w)) / 2;
-
-	video_draw_text(x, g_title_y, TITLE_SCALE, NOVA_ACCENT, NOVA_BG, "Nova");
-	video_draw_text(x + nova_w, g_title_y, TITLE_SCALE, NOVA_TEXT, NOVA_BG, "LK");
-
-	novalk_draw_text_center(g_w / 2, g_subtitle_y, DESC_SCALE,
-				NOVA_TEXT, NOVA_BG, "BOOT MENU");
-	novalk_draw_text_center(g_w / 2, g_device_y, DESC_SCALE,
-				NOVA_TEXT_DIM, NOVA_BG, "REALME C21  -  RMX3201");
-
-	/* "Developed by" in dim, the name in accent. */
-	{
-		int prefix_w = video_text_width(DESC_SCALE, NOVALK_CREDIT_PREFIX);
-		int name_w = video_text_width(DESC_SCALE, NOVALK_CREDIT_NAME);
-		int cx = (g_w - (prefix_w + name_w)) / 2;
-
-		video_draw_text(cx, g_credit_y, DESC_SCALE, NOVA_TEXT_DIM,
-				NOVA_BG, NOVALK_CREDIT_PREFIX);
-		video_draw_text(cx + prefix_w, g_credit_y, DESC_SCALE,
-				NOVA_ACCENT, NOVA_BG, NOVALK_CREDIT_NAME);
-	}
-
-	video_fill_rect(NOVA_ACCENT, g_w / 2 - 60, g_accent_y, 120, 4);
-}
-
-static void novalk_paint_card(int index, int selected)
-{
-	int x = g_card_x;
-	int y = g_cards_top + index * (g_card_h + g_card_gap);
-	int w = g_card_w;
-	int h = g_card_h;
-	u32 fill = selected ? NOVA_SURFACE_SEL : NOVA_SURFACE;
-	char num[4];
-	int text_x = x + 100;
-	int block_h = 16 * LABEL_SCALE + 16 + 16 * DESC_SCALE;
-	int text_y = y + (h - block_h) / 2;
-
-	video_fill_rect(fill, x, y, w, h);
-
-	if (selected) {
-		video_fill_rect(NOVA_ACCENT, x, y, w, 3);
-		video_fill_rect(NOVA_ACCENT, x, y + h - 3, w, 3);
-		video_fill_rect(NOVA_ACCENT, x, y, 3, h);
-		video_fill_rect(NOVA_ACCENT, x + w - 3, y, 3, h);
-	}
-
-	/* Number chip. */
-	video_fill_rect(selected ? NOVA_ACCENT : NOVA_BORDER,
-			x + 30, y + h / 2 - 22, 44, 44);
-	snprintf(num, sizeof(num), "%d", index + 1);
-	video_draw_text(x + 30 + (44 - 8 * DESC_SCALE) / 2,
-			y + h / 2 - (16 * DESC_SCALE) / 2, DESC_SCALE,
-			selected ? NOVA_SURFACE_SEL : NOVA_TEXT, 
-			selected ? NOVA_ACCENT : NOVA_BORDER, num);
-
-	video_draw_text(text_x, text_y, LABEL_SCALE, NOVA_TEXT, fill,
-			ui_entry[index].label);
-	video_draw_text(text_x, text_y + 16 * LABEL_SCALE + 16, DESC_SCALE,
-			selected ? NOVA_ACCENT : NOVA_TEXT_DIM, fill,
-			ui_entry[index].desc);
-}
-
-static void novalk_paint_cards(int select)
-{
-	int i;
-
-	for (i = 0; i < BOOT_MENU_ENTRIES; i++)
-		novalk_paint_card(i, i == select);
-}
-
-static int novalk_menu_btn_x(int idx)
-{
-	return g_w / 2 - (MENU_BTN_COUNT * MENU_BTN_W +
-			  (MENU_BTN_COUNT - 1) * MENU_BTN_GAP) / 2 +
-	       idx * (MENU_BTN_W + MENU_BTN_GAP);
-}
-
-static void novalk_paint_menu_button(int idx, const char *label)
-{
-	int x = novalk_menu_btn_x(idx);
-	int y = g_footer_y + MENU_BTN_DY;
-
-	video_fill_rect(NOVA_ACCENT, x, y, MENU_BTN_W, MENU_BTN_H);
-	video_fill_rect(NOVA_SURFACE, x + 2, y + 2, MENU_BTN_W - 4,
-			MENU_BTN_H - 4);
-	novalk_draw_text_center(x + MENU_BTN_W / 2,
-				y + (MENU_BTN_H - 16 * DESC_SCALE) / 2,
-				DESC_SCALE, NOVA_ACCENT, NOVA_SURFACE, label);
-}
-
-static void novalk_paint_footer(void)
-{
-	video_fill_rect(NOVA_BG, 0, g_footer_y - 16, g_w,
-			g_h - (g_footer_y - 16));
-
-	novalk_draw_text_center(g_w / 2, g_footer_y, HINT_SCALE,
-				NOVA_TEXT_DIM, NOVA_BG,
-				"VOL+/-  move      POWER  select");
-
-#ifdef MTK_TPD_SUPPORT
-	if (g_touch_ok) {
-		char tp[48];
-
-		snprintf(tp, sizeof(tp), "tap to select, tap again  (%s)", tpd_name());
-		novalk_draw_text_center(g_w / 2, g_footer_y + 40, HINT_SCALE,
-					NOVA_TEXT_DIM, NOVA_BG, tp);
-		/* Small buttons; only useful when touch works. */
-		novalk_paint_menu_button(MENU_BTN_NOVAOS, "NOVA OS");
-		novalk_paint_menu_button(MENU_BTN_SNAKE, "SNAKE");
-		novalk_paint_menu_button(MENU_BTN_SECURITY, "SECURITY");
-	} else {
-		novalk_draw_text_center(g_w / 2, g_footer_y + 40, HINT_SCALE,
-					NOVA_TEXT_DIM, NOVA_BG,
-					"touch not detected  -  use the keys");
-	}
-#endif
-}
-
-#if defined(MTK_TPD_SUPPORT) && NOVALK_TOUCH_DIAG
-#define DIAG_Y_OFFSET	150
-
-static void novalk_paint_diag(void)
-{
-	char line[104];
-	int y = g_footer_y + DIAG_Y_OFFSET;
-
-	video_fill_rect(NOVA_BG, 0, y - 4, g_w, g_h - (y - 4));
-
-	tpd_diag_line(0, line, sizeof(line));
-	novalk_draw_text_center(g_w / 2, y, HINT_SCALE,
-				tpd_available() ? NOVA_ACCENT : NOVA_TEXT, NOVA_BG, line);
-
-	tpd_diag_line(1, line, sizeof(line));
-	video_draw_text(4, y + 40, 1, NOVA_TEXT_DIM, NOVA_BG, line);
-
-	tpd_diag_line(2, line, sizeof(line));
-	video_draw_text(4, y + 60, 1, NOVA_TEXT_DIM, NOVA_BG, line);
-}
-
-/* Cheap change detector so the line is only repainted when it matters. */
-static u32 novalk_diag_signature(void)
-{
-	const struct tpd_diag *d = tpd_get_diag();
-
-	return d->touch_frames * 31u + d->bad_frames * 17u +
-	       d->zero_frames * 13u + d->xfer_errors * 7u +
-	       (u32)d->int_level + ((u32)d->last_cnt << 8);
-}
-#else
-#define novalk_paint_diag()	do { } while (0)
-#endif
-
-static BOOL boot_menu_key_pressed(unsigned short key)
-{
-	return mtk_detect_key(key);
-}
-
-/* Index of the card under (x, y), or -1. */
-static int novalk_hit_test(int x, int y)
-{
-	int i;
+	cw = g_w - 64;
+	if (cw > 656)
+		cw = 656;
+	cx = (g_w - cw) / 2;
+	ch = 166;
+	gap = 24;
+	cy = g_brand_y + 236;
 
 	for (i = 0; i < BOOT_MENU_ENTRIES; i++) {
-		int top = g_cards_top + i * (g_card_h + g_card_gap);
-
-		if (x >= g_card_x && x < g_card_x + g_card_w &&
-		    y >= top && y < top + g_card_h)
-			return i;
+		g_cards[i].x = cx;
+		g_cards[i].y = cy + i * (ch + gap);
+		g_cards[i].w = cw;
+		g_cards[i].h = ch;
 	}
 
-	return -1;
+	g_timer_y = g_cards[BOOT_MENU_ENTRIES - 1].y + ch + 34;
+
+	g_dock_panel.w = cw;
+	g_dock_panel.h = 176;
+	g_dock_panel.x = cx;
+	g_dock_panel.y = g_h - 270;
+
+	dw = 114;
+	dh = 114;
+	dgap = (g_dock_panel.w - 4 * dw) / 5;
+	dy = g_dock_panel.y + 18;
+	for (i = 0; i < 4; i++) {
+		dx = g_dock_panel.x + dgap + i * (dw + dgap);
+		g_dock_btn[i].x = dx;
+		g_dock_btn[i].y = dy;
+		g_dock_btn[i].w = dw;
+		g_dock_btn[i].h = dh;
+	}
+
+	g_hint_y = g_dock_panel.y + g_dock_panel.h + 28;
 }
 
-#ifdef MTK_TPD_SUPPORT
-/* MENU_BTN_* under (x, y), or -1. */
-static int novalk_hit_menu_button(int x, int y)
+static void menu_power_off(void)
 {
 	int i;
 
-	if (!g_touch_ok)
-		return -1;
+	nova_haptic_stop();
+	gfx_clear_bg();
+	gfx_draw_text_center(g_w / 2, g_h / 2 - 24, 3, gfx_theme()->text, "POWERING OFF...");
+	gfx_present_full();
 
-	for (i = 0; i < MENU_BTN_COUNT; i++) {
-		int bx = novalk_menu_btn_x(i);
+	rtc_bbpu_power_down();
+	for (i = 0; i < 10; i++) {
+		mdelay(100);
+		if (pmic_chrdet_status() == KAL_TRUE)
+			break;
+	}
+	mtk_arch_reset(0);
+}
 
-		if (x >= bx && x < bx + MENU_BTN_W &&
-		    y >= g_footer_y + MENU_BTN_DY &&
-		    y < g_footer_y + MENU_BTN_DY + MENU_BTN_H)
-			return i;
+static void menu_draw_card(int idx, int selected)
+{
+	const struct nova_theme *t = gfx_theme();
+	const struct nova_rect *r = &g_cards[idx];
+	int isz = 98;
+	int ix = r->x + 28;
+	int iy = r->y + (r->h - isz) / 2;
+	int tx = ix + isz + 28;
+	int ty = r->y + 34;
+
+	gfx_draw_glass_panel(r, 28, selected ? 205 : 148, selected);
+	if (selected)
+		gfx_fill_rrect(r->x + 8, r->y + 34, 6, r->h - 68, 3, t->accent);
+
+	gfx_draw_app_icon(ix, iy, isz, ui_entry[idx].icon,
+			  ui_entry[idx].c_top, ui_entry[idx].c_bot, 0);
+
+	gfx_draw_text_shadow(tx, ty, 3, 0xFFFFFF, ui_entry[idx].label);
+	gfx_draw_text(tx, ty + 56, 2, selected ? t->accent : t->text_dim,
+		      ui_entry[idx].desc);
+
+	if (selected)
+		gfx_draw_icon(ICON_CHEVRON, r->x + r->w - 34, r->y + r->h / 2, 26, t->accent);
+}
+
+static void menu_draw_dock(int power_armed)
+{
+	const struct nova_theme *t = gfx_theme();
+	int i;
+
+	gfx_draw_glass_panel(&g_dock_panel, 38, 138, 0);
+
+	for (i = 0; i < 4; i++) {
+		const struct nova_rect *b = &g_dock_btn[i];
+		const char *lbl = (i == 3 && power_armed) ? "CONFIRM" : g_dock[i].label;
+		u32 fg = (i == 3 && power_armed) ? t->danger : 0xFFFFFF;
+
+		gfx_draw_app_icon(b->x, b->y, b->w, g_dock[i].icon,
+				  g_dock[i].c_top, g_dock[i].c_bot,
+				  (i == 3 && power_armed));
+		gfx_draw_text_center(b->x + b->w / 2, b->y + b->h + 10, 2, fg, lbl);
+	}
+}
+
+static void menu_draw_all(int select, int power_armed, int timeout_rem_ms, int timeout_tot_ms,
+			  int show_diag)
+{
+	const struct nova_theme *t = gfx_theme();
+	int nova_w, lk_w, x, i;
+	int pw, nw, cx;
+
+	gfx_draw_wallpaper();
+	gfx_draw_status_bar("BOOTLOADER", g_touch_ok);
+
+	nova_w = gfx_text_width(5, "Nova");
+	lk_w = gfx_text_width(5, "LK");
+	x = (g_w - (nova_w + lk_w)) / 2;
+	gfx_draw_text_shadow(x, g_brand_y, 5, t->accent, "Nova");
+	gfx_draw_text_shadow(x + nova_w, g_brand_y, 5, 0xFFFFFF, "LK");
+
+	gfx_draw_pill((g_w - 380) / 2, g_brand_y + 92, 380, 42,
+		      0x142038, 0xE2ECFF, "REALME C21  -  RMX3201", 2);
+
+	pw = gfx_text_width(2, NOVALK_CREDIT_PREFIX);
+	nw = gfx_text_width(2, NOVALK_CREDIT_NAME);
+	cx = (g_w - (pw + nw)) / 2;
+	gfx_draw_text(cx, g_brand_y + 148, 2, t->text_dim, NOVALK_CREDIT_PREFIX);
+	gfx_draw_text(cx + pw, g_brand_y + 148, 2, t->accent, NOVALK_CREDIT_NAME);
+
+	gfx_fill_hgrad((g_w - 160) / 2, g_brand_y + 194, 160, 4, t->accent, 0x8B5CF6);
+
+	for (i = 0; i < BOOT_MENU_ENTRIES; i++)
+		menu_draw_card(i, i == select);
+
+	if (timeout_tot_ms > 0 && timeout_rem_ms > 0) {
+		char tb[48];
+		int pct = (timeout_rem_ms * 100) / timeout_tot_ms;
+		int sec = (timeout_rem_ms + 999) / 1000;
+		struct nova_rect tr = { g_cards[0].x, g_timer_y, g_cards[0].w, 72 };
+
+		gfx_draw_glass_panel(&tr, 20, 145, 0);
+		snprintf(tb, sizeof(tb), "Auto-booting System in %ds", sec);
+		gfx_draw_text_center(g_w / 2, tr.y + 12, 2, 0xFFFFFF, tb);
+		gfx_draw_progress(tr.x + 28, tr.y + 50, tr.w - 56, 10, pct,
+				  t->border, t->accent);
 	}
 
-	return -1;
-}
+	if (g_touch_ok) {
+		menu_draw_dock(power_armed);
+		gfx_draw_text_center(g_w / 2, g_hint_y, 2, t->text_dim,
+				     "Tap card twice or use VOL / POWER");
+	} else {
+		gfx_draw_text_center(g_w / 2, g_hint_y, 2, t->text_dim,
+				     "VOL+/- move    POWER confirm");
+	}
+
+#ifdef MTK_TPD_SUPPORT
+	if (show_diag) {
+		char dl[104];
+
+		tpd_diag_line(0, dl, sizeof(dl));
+		gfx_draw_text_center(g_w / 2, g_hint_y + 38, 1, t->accent, dl);
+	}
+#else
+	(void)show_diag;
 #endif
+}
 
 void boot_menu_select(void)
 {
+	struct novalk_prefs prefs;
+	struct nova_input in;
 	int select = BOOT_MENU_DEFAULT_ENTRY;
-	int need_cards = 1;
-	int need_footer = 1;
-	int prev_up, prev_down, prev_pwr;
-#ifdef MTK_TPD_SUPPORT
-	int touch_latched = 0;
-#if NOVALK_TOUCH_DIAG
-	u32 diag_sig = 0;
-	ulong diag_last = 0;
-#endif
-#endif
+	int power_armed = 0;
+	ulong power_armed_at = 0;
+	int timeout_tot_ms = 0;
+	int timeout_active = 0;
+	ulong timeout_start = 0;
+	ulong last_tick = 0;
+	int x = 0, y = 0, touching;
+	int i;
 
-	dprintf(INFO, "\n[BOOTMENU] NovaLK boot menu\n");
+	dprintf(INFO, "\n[BOOTMENU] NovaLK 2.0 boot menu\n");
 
-	/* Enable the keypad controller (LK never does it) before polling. */
 #ifdef MTK_KPD_CTRL_SUPPORT
 	mtk_keypad_init();
 #endif
@@ -418,166 +285,180 @@ void boot_menu_select(void)
 		g_touch_ok = 0;
 		dprintf(INFO, "[BOOTMENU] touch: not available\n");
 	}
-#endif
-
-	/*
-	 * Password gate: blocks here until the right PIN / pattern is entered.
-	 * Returns at once when no password is set.
-	 */
-#ifdef MTK_TPD_SUPPORT
-	novalk_lock_gate(g_touch_ok);
 #else
-	novalk_lock_gate(0);
+	g_touch_ok = 0;
 #endif
 
-	novalk_layout();
+	lockstore_init();
+	lockstore_get_prefs(&prefs);
+	gfx_set_theme(prefs.theme_id);
+	nova_haptic_set_enabled(prefs.haptics);
+	novalk_backlight_set_percent(prefs.brightness);
 
-	dprintf(INFO, "[BOOTMENU] screen %dx%d, cards y=%d h=%d\n",
-		g_w, g_h, g_cards_top, g_card_h);
+	if (gfx_init(1) != 0)
+		return;
 
-	/* A finger/key held since power-on must not be taken as an input. */
-	prev_up = boot_menu_key_pressed(MT65XX_MENU_SELECT_KEY);
-	prev_down = boot_menu_key_pressed(MT65XX_MENU_OK_KEY);
-	prev_pwr = boot_menu_key_pressed(MTK_PMIC_PWR_KEY);
+	novalk_lock_gate(g_touch_ok);
 
-#ifdef MTK_TPD_SUPPORT
-	if (g_touch_ok) {
-		int tx, ty;
-		ulong start = get_timer(0);
+	lockstore_get_prefs(&prefs);
+	gfx_set_theme(prefs.theme_id);
+	nova_haptic_set_enabled(prefs.haptics);
+	novalk_backlight_set_percent(prefs.brightness);
 
-		while (tpd_read(&tx, &ty) == 1 && get_timer(start) < 1000)
-			mdelay(20);
+	menu_layout();
+	nova_input_wait_release(g_touch_ok, 1000);
+	nova_input_init(&in, g_touch_ok);
+
+	if (prefs.boot_timeout > 0) {
+		timeout_tot_ms = (int)prefs.boot_timeout * 1000;
+		timeout_active = 1;
+		timeout_start = get_timer(0);
 	}
-#endif
 
-	novalk_paint_background();
-	novalk_paint_header();
-	novalk_paint_cards(select);
-	novalk_paint_footer();
-	novalk_paint_diag();
-	video_refresh();
+	menu_draw_all(select, power_armed, timeout_tot_ms, timeout_tot_ms,
+		      prefs.touch_diag);
+	gfx_present_full();
+	last_tick = get_timer(0);
 
 	while (1) {
-		int up, down, pwr;
+		int ev = nova_input_poll(&in, &x, &y, &touching);
+		int redraw = 0;
 
-		/* ---------------- keys ---------------- */
-		up = boot_menu_key_pressed(MT65XX_MENU_SELECT_KEY);
-		if (up && !prev_up) {
-			select = (select + BOOT_MENU_ENTRIES - 1) %
-				 BOOT_MENU_ENTRIES;
-			dprintf(INFO, "[BOOTMENU] key up -> %d\n", select);
-			need_cards = 1;
+		if (ev & (NEV_TAP | NEV_VOLUP | NEV_VOLDN | NEV_PWR)) {
+			if (timeout_active) {
+				timeout_active = 0;
+				redraw = 1;
+			}
 		}
-		prev_up = up;
 
-		down = boot_menu_key_pressed(MT65XX_MENU_OK_KEY);
-		if (down && !prev_down) {
+		if (ev & NEV_VOLUP) {
+			select = (select + BOOT_MENU_ENTRIES - 1) % BOOT_MENU_ENTRIES;
+			nova_haptic_tick();
+			redraw = 1;
+		}
+		if (ev & NEV_VOLDN) {
 			select = (select + 1) % BOOT_MENU_ENTRIES;
-			dprintf(INFO, "[BOOTMENU] key down -> %d\n", select);
-			need_cards = 1;
+			nova_haptic_tick();
+			redraw = 1;
 		}
-		prev_down = down;
-
-		pwr = boot_menu_key_pressed(MTK_PMIC_PWR_KEY);
-		if (pwr && !prev_pwr) {
-			dprintf(INFO, "[BOOTMENU] power key, confirm\n");
+		if (ev & NEV_PWR) {
+			nova_haptic_confirm();
 			break;
 		}
-		prev_pwr = pwr;
 
-		/* ---------------- touch ---------------- */
-#ifdef MTK_TPD_SUPPORT
-		if (g_touch_ok) {
-			int tx = 0, ty = 0;
-			int pressed = tpd_read(&tx, &ty);
+		if (ev & NEV_TAP) {
+			int handled = 0;
 
-			if (pressed == 1) {
-				if (!touch_latched) {
-					/* Panel coordinates -> framebuffer pixels. */
-					int sx = tx * g_w / TPD_PANEL_WIDTH;
-					int sy = ty * g_h / TPD_PANEL_HEIGHT;
-					int hit = novalk_hit_test(sx, sy);
-					int btn;
-
-					touch_latched = 1;
-					dprintf(INFO, "[BOOTMENU] touch %d,%d -> %d,%d hit %d\n",
-						tx, ty, sx, sy, hit);
-
-					btn = novalk_hit_menu_button(sx, sy);
-					if (btn >= 0) {
-						if (btn == MENU_BTN_NOVAOS)
-							novalk_os_run(1);
-						else if (btn == MENU_BTN_SNAKE)
-							novalk_snake_play(1);
-						else
-							novalk_lock_settings(1);
-
-						/* Back to the menu: redraw everything. */
-						novalk_paint_background();
-						novalk_paint_header();
-						novalk_paint_cards(select);
-						novalk_paint_footer();
-#if NOVALK_TOUCH_DIAG
-						diag_sig = 0;
-						novalk_paint_diag();
-#endif
-						video_refresh();
-						prev_up = boot_menu_key_pressed(MT65XX_MENU_SELECT_KEY);
-						prev_down = boot_menu_key_pressed(MT65XX_MENU_OK_KEY);
-						prev_pwr = boot_menu_key_pressed(MTK_PMIC_PWR_KEY);
+			if (g_touch_ok) {
+				for (i = 0; i < 4; i++) {
+					struct nova_rect hitr = g_dock_btn[i];
+					hitr.h += 42;
+					if (!nova_inside(&hitr, x, y))
 						continue;
-					}
 
-					if (hit >= 0 && hit == select) {
-						/* Second tap on the highlighted card. */
+					handled = 1;
+					if (i == 3) {
+						if (power_armed) {
+							nova_haptic_confirm();
+							menu_power_off();
+						} else {
+							nova_haptic_tick();
+							power_armed = 1;
+							power_armed_at = get_timer(0);
+							redraw = 1;
+						}
 						break;
 					}
-					if (hit >= 0) {
-						/* First tap: highlight the card. */
-						select = hit;
-						need_cards = 1;
+
+					power_armed = 0;
+					nova_haptic_tick();
+					if (i == 0) {
+						int req = novalk_os_run_ex(g_touch_ok);
+						if (req >= 0) {
+							g_boot_mode = (BOOTMODE)req;
+							goto done_direct;
+						}
+					} else if (i == 1) {
+						novalk_pacman_play(g_touch_ok);
+					} else if (i == 2) {
+						novalk_lock_settings(g_touch_ok);
 					}
+
+					lockstore_get_prefs(&prefs);
+					gfx_set_theme(prefs.theme_id);
+					nova_haptic_set_enabled(prefs.haptics);
+					novalk_backlight_set_percent(prefs.brightness);
+					menu_layout();
+					nova_input_wait_release(g_touch_ok, 800);
+					nova_input_init(&in, g_touch_ok);
+					menu_draw_all(select, 0, 0, 0, prefs.touch_diag);
+					gfx_transition_slide(-1);
+					last_tick = get_timer(0);
+					break;
 				}
-			} else {
-				touch_latched = 0;
+			}
+
+			if (!handled) {
+				power_armed = 0;
+				for (i = 0; i < BOOT_MENU_ENTRIES; i++) {
+					if (!nova_inside(&g_cards[i], x, y))
+						continue;
+
+					if (i == select) {
+						nova_haptic_confirm();
+						gfx_draw_glass_panel(&g_cards[i], 28, 240, 1);
+						gfx_present();
+						mdelay(60);
+						goto confirm_boot;
+					}
+					select = i;
+					nova_haptic_tick();
+					redraw = 1;
+					break;
+				}
 			}
 		}
 
-#if NOVALK_TOUCH_DIAG
-		if (get_timer(diag_last) >= 100) {
-			u32 sig;
-
-			diag_last = get_timer(0);
-			sig = novalk_diag_signature();
-			if (sig != diag_sig) {
-				diag_sig = sig;
-				novalk_paint_diag();
-				video_refresh();
-			}
-		}
-#endif
-#endif
-
-		if (need_cards || need_footer) {
-			if (need_cards)
-				novalk_paint_cards(select);
-			if (need_footer) {
-				novalk_paint_footer();
-				novalk_paint_diag();
-			}
-			video_refresh();
-			need_cards = 0;
-			need_footer = 0;
+		if (power_armed && get_timer(power_armed_at) >= 3500) {
+			power_armed = 0;
+			redraw = 1;
 		}
 
-		mdelay(10);
+		if (timeout_active) {
+			ulong elapsed = get_timer(timeout_start);
+			if ((int)elapsed >= timeout_tot_ms) {
+				select = BOOT_MENU_DEFAULT_ENTRY;
+				nova_haptic_confirm();
+				break;
+			}
+			if (get_timer(last_tick) >= 120) {
+				last_tick = get_timer(0);
+				menu_draw_all(select, power_armed,
+					      timeout_tot_ms - (int)elapsed,
+					      timeout_tot_ms, prefs.touch_diag);
+				gfx_present();
+				continue;
+			}
+		} else if (get_timer(last_tick) >= 1000) {
+			last_tick = get_timer(0);
+			gfx_draw_status_bar("BOOTLOADER", g_touch_ok);
+			gfx_present();
+		}
+
+		if (redraw) {
+			menu_draw_all(select, power_armed, 0, 0, prefs.touch_diag);
+			gfx_present();
+		}
+
+		mdelay(8);
 	}
 
+confirm_boot:
+	g_boot_mode = ui_entry[select].boot_mode;
 	dprintf(INFO, "[BOOTMENU] selected: %s\n", ui_entry[select].label);
 
-	g_boot_mode = ui_entry[select].boot_mode;
-
+done_direct:
+	nova_haptic_stop();
+	gfx_shutdown();
 	video_clean_screen();
-
-	return;
 }

@@ -461,6 +461,7 @@ again:
 		r = usb_read(buffer, MAX_RSP_SIZE);
 		if (r < 0) break; //no input command
 		buffer[r] = 0;
+		novalk_fastboot_ui_cmd((const char *)buffer);
 		dprintf(ALWAYS,"[fastboot: command buf]-[%s]-[len=%d]\n", buffer, r);
 		dprintf(ALWAYS,"[fastboot]-[download_base:0x%x]-[download_size:0x%x]\n",(unsigned int)download_base,(unsigned int)download_size);
 

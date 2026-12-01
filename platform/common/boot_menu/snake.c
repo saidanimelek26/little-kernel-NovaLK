@@ -1,264 +1,247 @@
-/*
- * NovaLK Snake: a small touch game reachable from the boot menu.
- *
- * Controls
- *   touch : swipe anywhere on the field, or tap one of the four arrow
- *           buttons at the bottom
- *   keys  : VOL+ turns left, VOL- turns right, POWER leaves the game
- *   EXIT  : button in the top right corner
- *
- * The snake dies on a wall or on itself.  Every food gives 10 points and
- * makes the game a little faster.  Nothing is written to storage; the best
- * score only lives until the next reboot.
- *
- * Drawing is incremental (head, tail and food cells only) so a tick costs a
- * handful of small rectangles and one video_refresh().
- */
-
 #include <string.h>
 #include <printf.h>
 #include <sys/types.h>
 #include <platform/mt_typedefs.h>
-#include <platform/mtk_key.h>
 #include <platform/mt_gpt.h>
 #include <platform/timer.h>
-#include <target/cust_key.h>
-#include <video.h>
 #include <boot_menu.h>
-#ifdef MTK_TPD_SUPPORT
-#include <dev/tpd.h>
-#include <target/cust_tpd.h>
-#endif
+#include "lock_store.h"
+#include "nova_gfx.h"
+#include "nova_input.h"
 
-#ifndef MTK_PMIC_PWR_KEY
-#define MTK_PMIC_PWR_KEY 8
-#endif
-
-/* NovaLK palette, 0x00RRGGBB. */
-#define C_BG		0x0A0F1A
-#define C_FIELD		0x0E1626
-#define C_SURFACE	0x141E33
-#define C_SURFACE_SEL	0x0F3A52
-#define C_BORDER	0x26385A
-#define C_ACCENT	0x2ED3FF
-#define C_TEXT		0xF2F7FF
-#define C_DIM		0x8FA6C4
-#define C_SNAKE		0x1FA3C7
-#define C_HEAD		0xE8FAFF
-#define C_FOOD		0xFF5A6E
-
-#define CELL		40
-#define HUD_H		110
-#define PAD_H		190		/* arrow button bar at the bottom */
-#define MAX_CELLS	1024		/* ring buffer / occupancy size */
+#define CELL		38
+#define MAX_CELLS	1024
 #define RING_MASK	(MAX_CELLS - 1)
 
-#define TICK_START_MS	190
-#define TICK_MIN_MS	80
-#define TICK_STEP_MS	5
-#define SWIPE_MIN_PX	50
+#define TICK_START_MS	165
+#define TICK_MIN_MS	72
+#define TICK_STEP_MS	4
 
 enum { DIR_UP = 0, DIR_RIGHT = 1, DIR_DOWN = 2, DIR_LEFT = 3 };
 
 static const int dir_dx[4] = { 0, 1, 0, -1 };
 static const int dir_dy[4] = { -1, 0, 1, 0 };
 
-struct rect {
-	int x, y, w, h;
-};
-
 static int W, H;
 static int cols, rows, ox, oy;
-
 static u8 body_x[MAX_CELLS];
 static u8 body_y[MAX_CELLS];
-static u8 occ[MAX_CELLS];		/* y * cols + x */
+static u8 occ[MAX_CELLS];
 static int head, len;
 static int dir, pend_dir;
 static int food_x, food_y;
-static int score;
-static int best;
+static int score, best;
+static int wrap_walls;
 static u32 rng = 0x2545F491;
 
-static struct rect btn_exit, btn_dir[4], btn_again;
-
-/* ------------------------------------------------------------------ */
-/* helpers                                                            */
-/* ------------------------------------------------------------------ */
+static struct nova_rect btn_exit, btn_mode, btn_dir[4], btn_again;
 
 static u32 rnd(void)
 {
 	rng ^= rng << 13;
 	rng ^= rng >> 17;
 	rng ^= rng << 5;
-
 	return rng;
 }
 
-static int inside(const struct rect *r, int x, int y)
+static void save_prefs_best(void)
 {
-	return x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h;
+	struct novalk_prefs p;
+
+	lockstore_get_prefs(&p);
+	p.snake_walls = wrap_walls ? 1 : 0;
+	if (score > (int)p.snake_best)
+		p.snake_best = (u16)(score > 65535 ? 65535 : score);
+	lockstore_save_prefs(&p);
 }
 
-static void text_center(int cx, int y, int scale, u32 fg, u32 bg,
-			const char *s)
+static void layout_snake(void)
 {
-	video_draw_text(cx - video_text_width(scale, s) / 2, y, scale, fg, bg,
-			s);
-}
-
-static void draw_button(const struct rect *r, const char *label, int scale,
-			int pressed)
-{
-	u32 fill = pressed ? C_SURFACE_SEL : C_SURFACE;
-	u32 frame = pressed ? C_ACCENT : C_BORDER;
-
-	video_fill_rect(fill, r->x, r->y, r->w, r->h);
-	video_fill_rect(frame, r->x, r->y, r->w, 2);
-	video_fill_rect(frame, r->x, r->y + r->h - 2, r->w, 2);
-	video_fill_rect(frame, r->x, r->y, 2, r->h);
-	video_fill_rect(frame, r->x + r->w - 2, r->y, 2, r->h);
-
-	text_center(r->x + r->w / 2, r->y + (r->h - 16 * scale) / 2, scale,
-		    pressed ? C_ACCENT : C_TEXT, fill, label);
-}
-
-/* ------------------------------------------------------------------ */
-/* layout and drawing                                                 */
-/* ------------------------------------------------------------------ */
-
-static void layout(void)
-{
+	int gap = 16;
+	int bw = (W - 48 - 3 * gap) / 4;
+	int bh = 108;
+	int hud_end = NOVA_STATUS_BAR_H + 132;
+	int pad_h = 160;
 	int i;
-	int gap = 20;
-	int bw = (W - 2 * 30 - 3 * gap) / 4;
-	int by = H - PAD_H + 40;
-	int bh = 110;
 
-	cols = (W - 24) / CELL;
-	rows = (H - HUD_H - PAD_H) / CELL;
-
+	cols = (W - 36) / CELL;
+	rows = (H - hud_end - pad_h - 32) / CELL;
 	while (cols * rows > MAX_CELLS)
 		rows--;
 
 	ox = (W - cols * CELL) / 2;
-	oy = HUD_H;
-
-	btn_exit.w = 170;
-	btn_exit.h = 64;
-	btn_exit.x = W - 24 - btn_exit.w;
-	btn_exit.y = 24;
+	oy = hud_end + 8;
 
 	for (i = 0; i < 4; i++) {
-		btn_dir[i].x = 30 + i * (bw + gap);
-		btn_dir[i].y = by;
+		btn_dir[i].x = 24 + i * (bw + gap);
+		btn_dir[i].y = H - pad_h + 18;
 		btn_dir[i].w = bw;
 		btn_dir[i].h = bh;
 	}
-
-	btn_again.w = 320;
-	btn_again.h = 84;
-	btn_again.x = (W - btn_again.w) / 2;
-	btn_again.y = oy + (rows * CELL) / 2 + 40;
 }
 
-static void cell_clear(int x, int y)
+static void draw_cell_bg(int x, int y)
 {
-	video_fill_rect(C_FIELD, ox + x * CELL, oy + y * CELL, CELL, CELL);
+	u32 bg = ((x + y) & 1) ? 0x0C1526 : 0x0A1120;
+
+	gfx_fill_rect(ox + x * CELL, oy + y * CELL, CELL, CELL, bg);
 }
 
-static void cell_draw(int x, int y, u32 color)
+static void draw_segment(int x, int y, int is_head)
 {
-	video_fill_rect(color, ox + x * CELL + 2, oy + y * CELL + 2,
-			CELL - 4, CELL - 4);
+	const struct nova_theme *t = gfx_theme();
+	int px = ox + x * CELL + 3;
+	int py = oy + y * CELL + 3;
+	int sz = CELL - 6;
+
+	draw_cell_bg(x, y);
+	if (is_head) {
+		int ex1 = px + sz / 2, ey1 = py + sz / 2;
+		int ex2 = ex1, ey2 = ey1;
+
+		gfx_fill_rrect(px - 1, py - 1, sz + 2, sz + 2, 10, 0x4ADE80);
+		if (dir == DIR_RIGHT) {
+			ex1 = px + sz - 8; ey1 = py + 8;
+			ex2 = px + sz - 8; ey2 = py + sz - 8;
+		} else if (dir == DIR_LEFT) {
+			ex1 = px + 8; ey1 = py + 8;
+			ex2 = px + 8; ey2 = py + sz - 8;
+		} else if (dir == DIR_UP) {
+			ex1 = px + 8; ey1 = py + 8;
+			ex2 = px + sz - 8; ey2 = py + 8;
+		} else {
+			ex1 = px + 8; ey1 = py + sz - 8;
+			ex2 = px + sz - 8; ey2 = py + sz - 8;
+		}
+		gfx_fill_circle(ex1, ey1, 4, 0x06120E);
+		gfx_fill_circle(ex2, ey2, 4, 0x06120E);
+	} else {
+		gfx_fill_rrect(px, py, sz, sz, 9, t->ok);
+	}
 }
 
-static void draw_hud(void)
+static void draw_food(int x, int y)
 {
+	int cx = ox + x * CELL + CELL / 2;
+	int cy = oy + y * CELL + CELL / 2;
+
+	draw_cell_bg(x, y);
+	gfx_fill_circle(cx, cy + 2, 13, 0xEF4444);
+	gfx_fill_circle(cx - 4, cy - 2, 3, 0xFCA5A5);
+	gfx_fill_rect(cx - 1, cy - 14, 3, 6, 0x4ADE80);
+}
+
+static void draw_hud(int touch_ok)
+{
+	const struct nova_theme *t = gfx_theme();
+	struct nova_rect hud = { 18, NOVA_STATUS_BAR_H + 12, W - 36, 108 };
 	char line[48];
 
-	video_fill_rect(C_BG, 0, 0, W, HUD_H - 6);
+	gfx_draw_status_bar("SNAKE", touch_ok);
+	gfx_fill_rrect_vgrad(hud.x, hud.y, hud.w, hud.h, 22, t->surface_hi, t->bg_bot);
+	gfx_stroke_rrect(hud.x, hud.y, hud.w, hud.h, 22, 1, 0x5B7399);
 
-	video_draw_text(24, 20, 3, C_ACCENT, C_BG, "SNAKE");
-
+	gfx_draw_text(hud.x + 22, hud.y + 14, 2, 0x4ADE80, "SNAKE");
 	snprintf(line, sizeof(line), "SCORE %d   BEST %d", score, best);
-	video_draw_text(24, 20 + 48 + 6, 2, C_TEXT, C_BG, line);
+	gfx_draw_text(hud.x + 22, hud.y + 56, 2, 0xFFFFFF, line);
 
-	draw_button(&btn_exit, "EXIT", 2, 0);
+	btn_exit.w = 122;
+	btn_exit.h = 56;
+	btn_exit.x = hud.x + hud.w - btn_exit.w - 16;
+	btn_exit.y = hud.y + (hud.h - btn_exit.h) / 2;
+	gfx_draw_button(&btn_exit, "EXIT", 2, 0, 0, 0);
+
+	btn_mode.w = 136;
+	btn_mode.h = 56;
+	btn_mode.x = btn_exit.x - btn_mode.w - 12;
+	btn_mode.y = btn_exit.y;
+	gfx_draw_button(&btn_mode, wrap_walls ? "WRAP" : "WALLS", 2, 0,
+			wrap_walls, 0);
 }
 
 static void draw_pad(void)
 {
-	static const char *const label[4] = { "^", ">", "v", "<" };
 	int i;
 
-	video_fill_rect(C_BG, 0, H - PAD_H, W, PAD_H);
+	for (i = 0; i < 4; i++) {
+		int cx = btn_dir[i].x + btn_dir[i].w / 2;
+		int cy = btn_dir[i].y + btn_dir[i].h / 2;
+		int s = 18;
 
-	for (i = 0; i < 4; i++)
-		draw_button(&btn_dir[i], label[i], 5, 0);
+		gfx_draw_button(&btn_dir[i], NULL, 2, 0, 0, 0);
+		if (i == DIR_UP) {
+			gfx_draw_line(cx - s, cy + 8, cx, cy - 10, 5, 0xFFFFFF);
+			gfx_draw_line(cx, cy - 10, cx + s, cy + 8, 5, 0xFFFFFF);
+		} else if (i == DIR_DOWN) {
+			gfx_draw_line(cx - s, cy - 8, cx, cy + 10, 5, 0xFFFFFF);
+			gfx_draw_line(cx, cy + 10, cx + s, cy - 8, 5, 0xFFFFFF);
+		} else if (i == DIR_LEFT) {
+			gfx_draw_line(cx + 8, cy - s, cx - 10, cy, 5, 0xFFFFFF);
+			gfx_draw_line(cx - 10, cy, cx + 8, cy + s, 5, 0xFFFFFF);
+		} else {
+			gfx_draw_line(cx - 8, cy - s, cx + 10, cy, 5, 0xFFFFFF);
+			gfx_draw_line(cx + 10, cy, cx - 8, cy + s, 5, 0xFFFFFF);
+		}
+	}
 }
 
 static void draw_field(void)
 {
-	int i;
+	int x, y, i;
 
-	video_fill_rect(C_BORDER, ox - 4, oy - 4, cols * CELL + 8,
-			rows * CELL + 8);
-	video_fill_rect(C_FIELD, ox, oy, cols * CELL, rows * CELL);
+	gfx_fill_rrect(ox - 6, oy - 6, cols * CELL + 12, rows * CELL + 12, 14, 0x070D19);
+	gfx_stroke_rrect(ox - 6, oy - 6, cols * CELL + 12, rows * CELL + 12,
+			 14, 2, wrap_walls ? 0x22C55E : gfx_theme()->border_hi);
+
+	for (y = 0; y < rows; y++)
+		for (x = 0; x < cols; x++)
+			draw_cell_bg(x, y);
 
 	for (i = 0; i < len; i++) {
 		int idx = (head - i) & RING_MASK;
-
-		cell_draw(body_x[idx], body_y[idx], i == 0 ? C_HEAD : C_SNAKE);
+		draw_segment(body_x[idx], body_y[idx], i == 0);
 	}
-
-	cell_draw(food_x, food_y, C_FOOD);
+	draw_food(food_x, food_y);
 }
 
 static void draw_game_over(int won)
 {
-	int px = ox + 20;
-	int pw = cols * CELL - 40;
-	int py = oy + (rows * CELL) / 2 - 170;
-	char line[32];
+	const struct nova_theme *t = gfx_theme();
+	struct nova_rect card;
+	char line[36];
 
-	video_fill_rect(C_SURFACE, px, py, pw, 380);
-	video_fill_rect(C_ACCENT, px, py, pw, 3);
-	video_fill_rect(C_ACCENT, px, py + 377, pw, 3);
-	video_fill_rect(C_ACCENT, px, py, 3, 380);
-	video_fill_rect(C_ACCENT, px + pw - 3, py, 3, 380);
+	card.w = W - 120;
+	card.h = 340;
+	card.x = 60;
+	card.y = oy + (rows * CELL - card.h) / 2;
 
-	text_center(W / 2, py + 36, 4, won ? C_ACCENT : C_TEXT, C_SURFACE,
-		    won ? "YOU WIN" : "GAME OVER");
+	gfx_draw_glass_panel(&card, 30, 232, 1);
+	gfx_draw_text_center(W / 2, card.y + 36, 4, won ? t->ok : t->danger,
+			     won ? "YOU WIN" : "GAME OVER");
 
 	snprintf(line, sizeof(line), "SCORE %d", score);
-	text_center(W / 2, py + 36 + 64 + 20, 3, C_ACCENT, C_SURFACE, line);
+	gfx_draw_text_center(W / 2, card.y + 118, 3, t->accent, line);
 
 	snprintf(line, sizeof(line), "BEST %d", best);
-	text_center(W / 2, py + 36 + 64 + 20 + 48 + 10, 2, C_DIM, C_SURFACE,
-		    line);
+	gfx_draw_text_center(W / 2, card.y + 180, 2, t->text_dim, line);
 
-	btn_again.y = py + 380 - 84 - 28;
-	draw_button(&btn_again, "PLAY AGAIN", 2, 0);
+	btn_again.w = 300;
+	btn_again.h = 76;
+	btn_again.x = (W - btn_again.w) / 2;
+	btn_again.y = card.y + card.h - 104;
+	gfx_draw_button(&btn_again, "PLAY AGAIN", 2, 0, 1, 0);
 }
 
-/* ------------------------------------------------------------------ */
-/* game logic                                                         */
-/* ------------------------------------------------------------------ */
-
-/* Put the food on a random free cell.  Returns 0 when the field is full. */
 static int spawn_food(void)
 {
 	int total = cols * rows;
 	int free_cells = total - len;
-	int k;
-	int i;
+	int k, i;
 
 	if (free_cells <= 0)
 		return 0;
 
 	k = (int)(rnd() % (u32)free_cells);
-
 	for (i = 0; i < total; i++) {
 		if (occ[i])
 			continue;
@@ -268,7 +251,6 @@ static int spawn_food(void)
 			return 1;
 		}
 	}
-
 	return 0;
 }
 
@@ -279,7 +261,6 @@ static void game_reset(void)
 	int sy = rows / 2;
 
 	memset(occ, 0, sizeof(occ));
-
 	len = 3;
 	head = 2;
 	for (i = 0; i < len; i++) {
@@ -287,19 +268,13 @@ static void game_reset(void)
 		body_y[i] = (u8)sy;
 		occ[sy * cols + (sx - 2 + i)] = 1;
 	}
-
 	dir = DIR_RIGHT;
 	pend_dir = DIR_RIGHT;
 	score = 0;
-
 	spawn_food();
 }
 
-/*
- * Advance one step.  Returns 0 while the game goes on, 1 when the snake
- * died, 2 when the field is full.
- */
-static int game_step(int *tick_ms)
+static int game_step(int *tick_ms, int touch_ok)
 {
 	int nx, ny;
 	int tail_idx = (head - len + 1) & RING_MASK;
@@ -307,194 +282,138 @@ static int game_step(int *tick_ms)
 	int ty = body_y[tail_idx];
 	int eat;
 
-	/* No instant reversal. */
 	if (((pend_dir + 2) & 3) != dir)
 		dir = pend_dir;
 
 	nx = body_x[head] + dir_dx[dir];
 	ny = body_y[head] + dir_dy[dir];
 
-	if (nx < 0 || ny < 0 || nx >= cols || ny >= rows)
+	if (wrap_walls) {
+		if (nx < 0) nx = cols - 1;
+		else if (nx >= cols) nx = 0;
+		if (ny < 0) ny = rows - 1;
+		else if (ny >= rows) ny = 0;
+	} else if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) {
 		return 1;
+	}
 
 	eat = (nx == food_x && ny == food_y);
-
-	/* The tail cell is free again unless the snake grows. */
 	if (occ[ny * cols + nx] && (eat || !(nx == tx && ny == ty)))
 		return 1;
 
-	/* old head becomes body */
-	cell_draw(body_x[head], body_y[head], C_SNAKE);
+	draw_segment(body_x[head], body_y[head], 0);
 
 	if (!eat) {
 		occ[ty * cols + tx] = 0;
-		cell_clear(tx, ty);
+		draw_cell_bg(tx, ty);
 	} else {
 		len++;
 		score += 10;
-		if (score > best)
+		if (score > best) {
 			best = score;
+			save_prefs_best();
+		}
 		if (*tick_ms > TICK_MIN_MS)
 			*tick_ms -= TICK_STEP_MS;
+		nova_haptic_tick();
 	}
 
 	head = (head + 1) & RING_MASK;
 	body_x[head] = (u8)nx;
 	body_y[head] = (u8)ny;
 	occ[ny * cols + nx] = 1;
-	cell_draw(nx, ny, C_HEAD);
+	draw_segment(nx, ny, 1);
 
 	if (eat) {
 		if (!spawn_food())
 			return 2;
-		cell_draw(food_x, food_y, C_FOOD);
-		draw_hud();
+		draw_food(food_x, food_y);
+		draw_hud(touch_ok);
 	}
 
 	return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* input                                                              */
-/* ------------------------------------------------------------------ */
-
-struct input_state {
-	int touch_down;
-	int start_x, start_y;
-	int up, down, pwr;	/* previous key levels */
-};
-
-#define EV_NONE		0
-#define EV_EXIT		1
-#define EV_TAP		2	/* a fresh touch, position in *x / *y */
-
-/* Poll touch + keys.  Updates pend_dir for steering. */
-static int poll_input(struct input_state *in, int touch_ok, int *x, int *y)
-{
-	int up = mtk_detect_key(MT65XX_MENU_SELECT_KEY);
-	int down = mtk_detect_key(MT65XX_MENU_OK_KEY);
-	int pwr = mtk_detect_key(MTK_PMIC_PWR_KEY);
-	int ev = EV_NONE;
-
-	if (up && !in->up)
-		pend_dir = (dir + 3) & 3;
-	if (down && !in->down)
-		pend_dir = (dir + 1) & 3;
-	if (pwr && !in->pwr)
-		ev = EV_EXIT;
-
-	in->up = up;
-	in->down = down;
-	in->pwr = pwr;
-
-#ifdef MTK_TPD_SUPPORT
-	if (touch_ok) {
-		int tx = 0, ty = 0;
-
-		if (tpd_read(&tx, &ty) == 1) {
-			int sx = tx * W / TPD_PANEL_WIDTH;
-			int sy = ty * H / TPD_PANEL_HEIGHT;
-
-			if (!in->touch_down) {
-				in->touch_down = 1;
-				in->start_x = sx;
-				in->start_y = sy;
-				*x = sx;
-				*y = sy;
-				if (ev == EV_NONE)
-					ev = EV_TAP;
-			} else {
-				int dx = sx - in->start_x;
-				int dy = sy - in->start_y;
-				int adx = dx < 0 ? -dx : dx;
-				int ady = dy < 0 ? -dy : dy;
-
-				if (adx >= SWIPE_MIN_PX || ady >= SWIPE_MIN_PX) {
-					if (adx > ady)
-						pend_dir = dx > 0 ? DIR_RIGHT :
-								    DIR_LEFT;
-					else
-						pend_dir = dy > 0 ? DIR_DOWN :
-								    DIR_UP;
-					in->start_x = sx;
-					in->start_y = sy;
-				}
-			}
-		} else {
-			in->touch_down = 0;
-		}
-	}
-#else
-	(void)touch_ok;
-	(void)x;
-	(void)y;
-#endif
-
-	return ev;
-}
-
-/* ------------------------------------------------------------------ */
-/* entry point                                                        */
-/* ------------------------------------------------------------------ */
-
 void novalk_snake_play(int touch_ok)
 {
-	struct input_state in;
-	int tick_ms;
-	int over;		/* 0 running, 1 dead, 2 won */
-	ulong last_tick;
-	ulong lock_until = 0;
-	int x = 0, y = 0;
-	int i;
+	struct novalk_prefs prefs;
+	struct nova_input in;
+	int tick_ms, over;
+	ulong last_tick, lock_until = 0;
+	int x = 0, y = 0, touching, i;
 
-	W = video_screen_width();
-	H = video_screen_height();
-	if (W <= 0 || H <= 0)
+	if (gfx_init(0) != 0)
 		return;
 
+	W = gfx_width();
+	H = gfx_height();
 	rng ^= (u32)get_timer(0) * 2654435761u;
 	if (!rng)
 		rng = 0x2545F491;
 
-	layout();
+	lockstore_get_prefs(&prefs);
+	best = (int)prefs.snake_best;
+	wrap_walls = prefs.snake_walls ? 1 : 0;
 
-	memset(&in, 0, sizeof(in));
-	in.up = mtk_detect_key(MT65XX_MENU_SELECT_KEY);
-	in.down = mtk_detect_key(MT65XX_MENU_OK_KEY);
-	in.pwr = mtk_detect_key(MTK_PMIC_PWR_KEY);
-	in.touch_down = 1;	/* ignore the tap that opened the game */
+	layout_snake();
+	nova_input_init(&in, touch_ok);
 
 restart:
 	game_reset();
 	tick_ms = TICK_START_MS;
 	over = 0;
 
-	video_fill_rect(C_BG, 0, 0, W, H);
-	draw_hud();
+	gfx_draw_wallpaper();
+	draw_hud(touch_ok);
 	draw_pad();
 	draw_field();
-	video_refresh();
-
+	gfx_present_full();
 	last_tick = get_timer(0);
 
 	while (1) {
-		int ev = poll_input(&in, touch_ok, &x, &y);
+		int ev = nova_input_poll(&in, &x, &y, &touching);
 
-		if (ev == EV_EXIT)
+		if (ev & NEV_PWR)
 			break;
+		if (ev & NEV_VOLUP)
+			pend_dir = (dir + 3) & 3;
+		if (ev & NEV_VOLDN)
+			pend_dir = (dir + 1) & 3;
 
-		if (ev == EV_TAP) {
-			if (inside(&btn_exit, x, y))
+		if (ev & NEV_SWIPE_UP)
+			pend_dir = DIR_UP;
+		else if (ev & NEV_SWIPE_RIGHT)
+			pend_dir = DIR_RIGHT;
+		else if (ev & NEV_SWIPE_DOWN)
+			pend_dir = DIR_DOWN;
+		else if (ev & NEV_SWIPE_LEFT)
+			pend_dir = DIR_LEFT;
+
+		if (ev & NEV_TAP) {
+			if (nova_inside(&btn_exit, x, y)) {
+				nova_haptic_tick();
 				break;
-
-			if (over) {
+			}
+			if (nova_inside(&btn_mode, x, y)) {
+				wrap_walls = !wrap_walls;
+				save_prefs_best();
+				nova_haptic_tick();
+				draw_hud(touch_ok);
+				gfx_stroke_rrect(ox - 6, oy - 6, cols * CELL + 12,
+						 rows * CELL + 12, 14, 2,
+						 wrap_walls ? 0x22C55E : gfx_theme()->border_hi);
+				gfx_present();
+			} else if (over) {
 				if (get_timer(0) >= lock_until &&
-				    inside(&btn_again, x, y))
+				    nova_inside(&btn_again, x, y)) {
+					nova_haptic_confirm();
 					goto restart;
+				}
 			} else {
 				for (i = 0; i < 4; i++) {
-					if (inside(&btn_dir[i], x, y)) {
+					if (nova_inside(&btn_dir[i], x, y)) {
 						pend_dir = i;
+						nova_haptic_tick();
 						break;
 					}
 				}
@@ -503,27 +422,20 @@ restart:
 
 		if (!over && get_timer(last_tick) >= (ulong)tick_ms) {
 			last_tick = get_timer(0);
-			over = game_step(&tick_ms);
+			over = game_step(&tick_ms, touch_ok);
 
 			if (over) {
-				lock_until = get_timer(0) + 600;
-				draw_hud();
+				lock_until = get_timer(0) + 550;
+				nova_haptic_error();
+				draw_hud(touch_ok);
 				draw_game_over(over == 2);
 			}
-			video_refresh();
+			gfx_present();
 		}
 
 		mdelay(8);
 	}
 
-	/* Wait until the finger is gone so the menu does not see the tap. */
-#ifdef MTK_TPD_SUPPORT
-	if (touch_ok) {
-		int tx, ty;
-		ulong t0 = get_timer(0);
-
-		while (tpd_read(&tx, &ty) == 1 && get_timer(t0) < 1500)
-			mdelay(20);
-	}
-#endif
+	nova_input_wait_release(touch_ok, 800);
+	gfx_shutdown();
 }

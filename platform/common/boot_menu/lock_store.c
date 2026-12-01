@@ -24,6 +24,7 @@ extern int partition_get_index_by_name(const char *part_name);
 
 #define REC_MAGIC		0x4b4c564e	/* "NVLK" */
 #define REC_VERSION		1
+#define PREFS_MAGIC		0x50524631	/* "PRF1" */
 #define KDF_ROUNDS		4096
 
 struct lock_rec {
@@ -42,11 +43,63 @@ struct lock_rec {
 
 typedef char lock_rec_size_check[(sizeof(struct lock_rec) == SECTOR) ? 1 : -1];
 
-static struct lock_rec cur;	/* state the rest of LK sees */
-static int cur_slot = -1;	/* slot holding "cur", -1 = none stored yet */
+static struct lock_rec cur;
+static struct novalk_prefs cur_prefs;
+static int prefs_ready;
+static int cur_slot = -1;
 static u64 part_size;
 static int part_ok;
 static int writable;
+
+static void prefs_set_defaults(struct novalk_prefs *p)
+{
+	memset(p, 0, sizeof(*p));
+	p->magic = PREFS_MAGIC;
+	p->theme_id = 0;
+	p->brightness = 90;
+	p->haptics = 1;
+	p->boot_timeout = 0;
+	p->touch_diag = 0;
+	p->snake_walls = 0;
+	p->snake_best = 0;
+	p->game2048_best = 0;
+}
+
+static void prefs_sanitize(struct novalk_prefs *p)
+{
+	p->magic = PREFS_MAGIC;
+	if (p->theme_id >= NOVALK_THEME_COUNT)
+		p->theme_id = 0;
+	if (p->brightness < 15)
+		p->brightness = 15;
+	if (p->brightness > 100)
+		p->brightness = 100;
+	p->haptics = p->haptics ? 1 : 0;
+	if (p->boot_timeout != 0 && p->boot_timeout != 5 &&
+	    p->boot_timeout != 10 && p->boot_timeout != 15)
+		p->boot_timeout = 0;
+	p->touch_diag = p->touch_diag ? 1 : 0;
+	p->snake_walls = p->snake_walls ? 1 : 0;
+}
+
+static void prefs_pack_into(struct lock_rec *rec, const struct novalk_prefs *p)
+{
+	memset(rec->pad, 0, sizeof(rec->pad));
+	memcpy(rec->pad, p, sizeof(*p));
+}
+
+static void prefs_unpack_from(const struct lock_rec *rec)
+{
+	struct novalk_prefs tmp;
+
+	prefs_set_defaults(&cur_prefs);
+	memcpy(&tmp, rec->pad, sizeof(tmp));
+	if (tmp.magic == PREFS_MAGIC) {
+		prefs_sanitize(&tmp);
+		cur_prefs = tmp;
+	}
+	prefs_ready = 1;
+}
 
 /* ------------------------------------------------------------------ */
 /* CRC32 and SHA-256 (self contained, no dependency on other libs)    */
@@ -421,13 +474,19 @@ void lockstore_init(void)
 	if (va && (!vb || (int)(a.seq - b.seq) > 0)) {
 		memcpy(&cur, &a, sizeof(cur));
 		cur_slot = 0;
-		writable = 1;	/* it is our area, we wrote it before */
+		writable = 1;
+		prefs_unpack_from(&cur);
 	} else if (vb) {
 		memcpy(&cur, &b, sizeof(cur));
 		cur_slot = 1;
 		writable = 1;
+		prefs_unpack_from(&cur);
 	} else {
 		writable = area_is_free();
+		if (!prefs_ready) {
+			prefs_set_defaults(&cur_prefs);
+			prefs_ready = 1;
+		}
 	}
 
 	dprintf(INFO, "[LOCK] store: enabled %d type %d writable %d\n",
@@ -479,7 +538,11 @@ int lockstore_set(int type, const char *cred)
 		memcpy(n.salt + i, &r, 4);
 	}
 	derive(n.salt, type, cred, n.hash);
-	memset(n.pad, 0, sizeof(n.pad));
+	if (!prefs_ready) {
+		prefs_set_defaults(&cur_prefs);
+		prefs_ready = 1;
+	}
+	prefs_pack_into(&n, &cur_prefs);
 
 	return store_rec(&n);
 }
@@ -494,7 +557,11 @@ int lockstore_clear(void)
 	n.fail_count = 0;
 	memset(n.salt, 0, sizeof(n.salt));
 	memset(n.hash, 0, sizeof(n.hash));
-	memset(n.pad, 0, sizeof(n.pad));
+	if (!prefs_ready) {
+		prefs_set_defaults(&cur_prefs);
+		prefs_ready = 1;
+	}
+	prefs_pack_into(&n, &cur_prefs);
 
 	return store_rec(&n);
 }
@@ -526,4 +593,35 @@ void lockstore_note_ok(void)
 	n.fail_count = 0;
 	if (store_rec(&n) != 0)
 		cur.fail_count = 0;
+}
+
+void lockstore_get_prefs(struct novalk_prefs *out)
+{
+	if (!out)
+		return;
+	if (!prefs_ready) {
+		prefs_set_defaults(&cur_prefs);
+		prefs_ready = 1;
+	}
+	*out = cur_prefs;
+}
+
+int lockstore_save_prefs(const struct novalk_prefs *in)
+{
+	struct lock_rec n;
+
+	if (!in)
+		return -1;
+
+	cur_prefs = *in;
+	prefs_sanitize(&cur_prefs);
+	prefs_ready = 1;
+
+	if (!part_ok || !writable)
+		return -1;
+
+	memcpy(&n, &cur, sizeof(n));
+	prefs_pack_into(&n, &cur_prefs);
+
+	return store_rec(&n);
 }
