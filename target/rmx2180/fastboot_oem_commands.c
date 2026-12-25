@@ -12,6 +12,13 @@
 #include <platform/mtk_wdt.h>
 #include <platform/mt_gpt.h>
 #include <dev/udc.h>
+#ifdef SAMSUNG_ODIN_SUPPORT
+#ifdef MTK_PARTITION_COMMON
+#include <env.h>
+#else
+#include <platform/env.h>
+#endif
+#endif
 #ifdef MTK_TPD_SUPPORT
 #include <dev/tpd.h>
 #endif
@@ -58,7 +65,7 @@ static void cmd_oem_novalk_info(const char *arg, void *data, unsigned sz)
 	(void)data;
 	(void)sz;
 
-	fastboot_info("NovaLK 2.0 - Realme C21 (RMX3201)");
+	fastboot_info("NovaLK 3.0 - Realme C21 (RMX3201)");
 	fastboot_info("Author: Melek Saidani");
 	snprintf(msg, sizeof(msg), "SoC: MT6765 HW=0x%04X SW=0x%04X",
 		 mt_get_chip_hw_ver(), mt_get_chip_sw_ver());
@@ -140,10 +147,30 @@ static void cmd_oem_novalk_reboot_menu(const char *arg, void *data, unsigned sz)
 	mtk_arch_reset(1);
 }
 
+#ifdef SAMSUNG_ODIN_SUPPORT
+static void cmd_oem_novalk_download(const char *arg, void *data, unsigned sz)
+{
+	(void)arg;
+	(void)data;
+	(void)sz;
+
+	fastboot_okay("");
+	udc_stop();
+	mdelay(300);
+	Set_Clr_RTC_PDN1_bit13(false);
+	Set_RTC_Recovery_Mode(false);
+	set_env("reboot_download_flag", "odin");
+	mtk_arch_reset(1);
+}
+#endif
+
 void fastboot_oem_register(void)
 {
 	fastboot_register("oem novalk-info", cmd_oem_novalk_info, TRUE, FALSE);
 	fastboot_register("oem battery", cmd_oem_novalk_battery, TRUE, FALSE);
 	fastboot_register("oem backlight", cmd_oem_novalk_backlight, TRUE, FALSE);
 	fastboot_register("oem reboot-menu", cmd_oem_novalk_reboot_menu, TRUE, FALSE);
+#ifdef SAMSUNG_ODIN_SUPPORT
+	fastboot_register("oem download", cmd_oem_novalk_download, TRUE, FALSE);
+#endif
 }

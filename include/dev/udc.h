@@ -55,6 +55,8 @@ void udc_endpoint_free(struct udc_endpoint *ept);
 #define UDC_EVENT_ONLINE	1
 #define UDC_EVENT_OFFLINE	2
 
+#define UDC_FLAG_CDC_ACM	(1U << 0)
+
 struct udc_gadget {
 	void (*notify)(struct udc_gadget *gadget, unsigned event);
 	void *context;

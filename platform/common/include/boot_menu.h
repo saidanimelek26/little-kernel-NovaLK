@@ -34,4 +34,12 @@ void novalk_fastboot_ui_show(void);
 void novalk_fastboot_ui_usb(int online);
 void novalk_fastboot_ui_cmd(const char *cmd);
 
+#ifdef SAMSUNG_ODIN_SUPPORT
+void novalk_odin_ui_show(void);
+void novalk_odin_ui_usb(int online);
+void novalk_odin_ui_status(const char *status, const char *part, int pct, int is_err);
+void novalk_odin_ui_log(const char *msg);
+void novalk_odin_ui_set_busy(int busy);
+#endif
+
 #endif /* __BOOT_MENU_H__ */

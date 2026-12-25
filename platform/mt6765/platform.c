@@ -444,6 +444,11 @@ void sw_env()
 		case FASTBOOT:
 			video_printf(" => FASTBOOT mode...\n");
 			break;
+#ifdef SAMSUNG_ODIN_SUPPORT
+		case DOWNLOAD_BOOT:
+			video_printf(" => ODIN DOWNLOAD mode...\n");
+			break;
+#endif
 		default:
 			video_printf(" => UNKNOWN BOOT\n");
 	}
@@ -456,6 +461,10 @@ void sw_env()
 		video_printf(" => META MODE\n");
 	if (g_boot_mode == FASTBOOT)
 		video_printf(" => FASTBOOT mode...\n");
+#ifdef SAMSUNG_ODIN_SUPPORT
+	if (g_boot_mode == DOWNLOAD_BOOT)
+		video_printf(" => ODIN DOWNLOAD mode...\n");
+#endif
 	return;
 #endif
 #endif
@@ -725,7 +734,11 @@ void platform_init(void)
 #endif //CFG_MTK_WDT_COMMON
 
 #ifdef MTK_USB2JTAG_SUPPORT
+#ifdef SAMSUNG_ODIN_SUPPORT
+	if (g_boot_mode != FASTBOOT && g_boot_mode != DOWNLOAD_BOOT) {
+#else
 	if (g_boot_mode != FASTBOOT) {
+#endif
 		extern void usb2jtag_init(void);
 		usb2jtag_init();
 	}
@@ -792,7 +805,11 @@ void platform_init(void)
 		jump_da(g_boot_arg->da_info.addr, g_boot_arg->da_info.arg1, g_boot_arg->da_info.arg2);
 	}
 #ifdef MTK_KERNEL_POWER_OFF_CHARGING
-	else if (g_boot_mode != ALARM_BOOT && g_boot_mode != FASTBOOT && g_boot_mode != KERNEL_POWER_OFF_CHARGING_BOOT && g_boot_mode != LOW_POWER_OFF_CHARGING_BOOT && mtk_bat_allow_backlight_enable()) {
+	else if (g_boot_mode != ALARM_BOOT && g_boot_mode != FASTBOOT
+#ifdef SAMSUNG_ODIN_SUPPORT
+		&& g_boot_mode != DOWNLOAD_BOOT
+#endif
+		&& g_boot_mode != KERNEL_POWER_OFF_CHARGING_BOOT && g_boot_mode != LOW_POWER_OFF_CHARGING_BOOT && mtk_bat_allow_backlight_enable()) {
 #ifndef MACH_FPGA_NO_DISPLAY
 		/*  fast meta mode */
 		if(g_boot_mode != META_BOOT){
@@ -875,7 +892,11 @@ void platform_init(void)
 	} else if (g_boot_mode != KERNEL_POWER_OFF_CHARGING_BOOT && g_boot_mode != LOW_POWER_OFF_CHARGING_BOOT) {
 	/*  fast meta mode */
 		if(g_boot_mode != META_BOOT)
-			if (g_boot_mode != ALARM_BOOT && (g_boot_mode != FASTBOOT) && !bearly_backlight_on) {
+			if (g_boot_mode != ALARM_BOOT && (g_boot_mode != FASTBOOT)
+#ifdef SAMSUNG_ODIN_SUPPORT
+			    && (g_boot_mode != DOWNLOAD_BOOT)
+#endif
+			    && !bearly_backlight_on) {
 #ifndef MACH_FPGA_NO_DISPLAY
 				PROFILING_START("show logo");
 				mt_disp_show_boot_logo();
@@ -886,7 +907,11 @@ void platform_init(void)
 #else // MTK_KERNEL_POWER_OFF_CHARGING
 	/*  fast meta mode */
 	if(g_boot_mode != META_BOOT)
-		if (g_boot_mode != ALARM_BOOT && (g_boot_mode != FASTBOOT) && !bearly_backlight_on) {
+		if (g_boot_mode != ALARM_BOOT && (g_boot_mode != FASTBOOT)
+#ifdef SAMSUNG_ODIN_SUPPORT
+		    && (g_boot_mode != DOWNLOAD_BOOT)
+#endif
+		    && !bearly_backlight_on) {
 #ifndef MACH_FPGA_NO_DISPLAY
 			PROFILING_START("show logo");
 			mt_disp_show_boot_logo();

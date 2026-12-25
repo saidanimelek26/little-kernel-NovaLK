@@ -58,6 +58,12 @@ static const struct boot_menu_entry ui_entry[] = {
 		RECOVERY_BOOT, ICON_RECOVERY, 0xF59E0B, 0xEA580C,
 		"Recovery Mode", "System recovery & tools"
 	},
+#ifdef SAMSUNG_ODIN_SUPPORT
+	{
+		DOWNLOAD_BOOT, ICON_DOWNLOAD, 0x0284C7, 0x0EA5E9,
+		"Download Mode", "Samsung ODIN & AT mode"
+	},
+#endif
 };
 
 #define BOOT_MENU_ENTRIES	((int)countof(ui_entry))
@@ -98,9 +104,15 @@ static void menu_layout(void)
 	if (cw > 656)
 		cw = 656;
 	cx = (g_w - cw) / 2;
-	ch = 166;
-	gap = 24;
-	cy = g_brand_y + 236;
+	if (BOOT_MENU_ENTRIES >= 4) {
+		ch = 148;
+		gap = 18;
+		cy = g_brand_y + 216;
+	} else {
+		ch = 166;
+		gap = 24;
+		cy = g_brand_y + 236;
+	}
 
 	for (i = 0; i < BOOT_MENU_ENTRIES; i++) {
 		g_cards[i].x = cx;
@@ -109,7 +121,7 @@ static void menu_layout(void)
 		g_cards[i].h = ch;
 	}
 
-	g_timer_y = g_cards[BOOT_MENU_ENTRIES - 1].y + ch + 34;
+	g_timer_y = g_cards[BOOT_MENU_ENTRIES - 1].y + ch + (BOOT_MENU_ENTRIES >= 4 ? 26 : 34);
 
 	g_dock_panel.w = cw;
 	g_dock_panel.h = 176;
@@ -153,21 +165,23 @@ static void menu_draw_card(int idx, int selected)
 {
 	const struct nova_theme *t = gfx_theme();
 	const struct nova_rect *r = &g_cards[idx];
-	int isz = 98;
+	int compact = (r->h < 156);
+	int isz = compact ? 88 : 98;
 	int ix = r->x + 28;
 	int iy = r->y + (r->h - isz) / 2;
 	int tx = ix + isz + 28;
-	int ty = r->y + 34;
+	int ty = compact ? r->y + 26 : r->y + 34;
+	int pad = compact ? 28 : 34;
 
 	gfx_draw_glass_panel(r, 28, selected ? 205 : 148, selected);
 	if (selected)
-		gfx_fill_rrect(r->x + 8, r->y + 34, 6, r->h - 68, 3, t->accent);
+		gfx_fill_rrect(r->x + 8, r->y + pad, 6, r->h - 2 * pad, 3, t->accent);
 
 	gfx_draw_app_icon(ix, iy, isz, ui_entry[idx].icon,
 			  ui_entry[idx].c_top, ui_entry[idx].c_bot, 0);
 
 	gfx_draw_text_shadow(tx, ty, 3, 0xFFFFFF, ui_entry[idx].label);
-	gfx_draw_text(tx, ty + 56, 2, selected ? t->accent : t->text_dim,
+	gfx_draw_text(tx, ty + (compact ? 54 : 56), 2, selected ? t->accent : t->text_dim,
 		      ui_entry[idx].desc);
 
 	if (selected)
@@ -271,7 +285,7 @@ void boot_menu_select(void)
 	int x = 0, y = 0, touching;
 	int i;
 
-	dprintf(INFO, "\n[BOOTMENU] NovaLK 2.0 boot menu\n");
+	dprintf(INFO, "\n[BOOTMENU] NovaLK 3.0 boot menu\n");
 
 #ifdef MTK_KPD_CTRL_SUPPORT
 	mtk_keypad_init();

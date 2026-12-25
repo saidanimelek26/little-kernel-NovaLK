@@ -895,14 +895,14 @@ void nova_app_2048(int touch_ok)
 	}
 }
 
-static void power_exec(int idx)
+static void power_exec(int is_reboot)
 {
 	int i;
 
 	nova_haptic_confirm();
 	nova_haptic_stop();
 
-	if (idx == 3) {
+	if (is_reboot) {
 		Set_Clr_RTC_PDN1_bit13(false);
 		Set_RTC_Recovery_Mode(false);
 		mtk_arch_reset(1);
@@ -926,22 +926,27 @@ int nova_app_power(int touch_ok)
 		int icon;
 		u32 top;
 		u32 bot;
+		int action;
 	};
-	static const struct pwr_item items[5] = {
-		{ "Boot to Android",  "Exit NovaOS and start OS",  ICON_SYSTEM,   0x22C55E, 0x059669 },
-		{ "Fastboot Mode",    "Enter USB bootloader mode", ICON_FASTBOOT, 0x2563EB, 0x06B6D4 },
-		{ "Recovery Mode",    "Boot Android recovery",     ICON_RECOVERY, 0xF59E0B, 0xEA580C },
-		{ "Reboot Device",    "Restart system cleanly",    ICON_REBOOT,   0x8B5CF6, 0x6366F1 },
-		{ "Power Off",        "Shut down hardware now",    ICON_POWER,    0xEF4444, 0xB91C1C },
+	static const struct pwr_item items[] = {
+		{ "Boot to Android",  "Exit NovaOS and start OS",  ICON_SYSTEM,   0x22C55E, 0x059669, NORMAL_BOOT },
+		{ "Fastboot Mode",    "Enter USB bootloader mode", ICON_FASTBOOT, 0x2563EB, 0x06B6D4, FASTBOOT },
+		{ "Recovery Mode",    "Boot Android recovery",     ICON_RECOVERY, 0xF59E0B, 0xEA580C, RECOVERY_BOOT },
+#ifdef SAMSUNG_ODIN_SUPPORT
+		{ "Download Mode",    "Samsung ODIN & AT mode",    ICON_DOWNLOAD, 0x0284C7, 0x0EA5E9, DOWNLOAD_BOOT },
+#endif
+		{ "Reboot Device",    "Restart system cleanly",    ICON_REBOOT,   0x8B5CF6, 0x6366F1, -1 },
+		{ "Power Off",        "Shut down hardware now",    ICON_POWER,    0xEF4444, 0xB91C1C, -2 },
 	};
+	const int count = (int)(sizeof(items) / sizeof(items[0]));
 	struct nova_input in;
-	struct nova_rect back_btn, cards[5];
+	struct nova_rect back_btn, cards[6];
 	int W = gfx_width();
 	int armed = -1, first = 1, i;
 	ulong armed_at = 0;
 	int x = 0, y = 0, touching;
 
-	for (i = 0; i < 5; i++) {
+	for (i = 0; i < count; i++) {
 		cards[i].x = 32;
 		cards[i].y = 228 + i * 172;
 		cards[i].w = W - 64;
@@ -956,7 +961,7 @@ int nova_app_power(int touch_ok)
 		util_frame_bg("POWER", &back_btn, touch_ok);
 		gfx_draw_text_center(W / 2, 168, 2, t->text_dim, "Tap twice to confirm action");
 
-		for (i = 0; i < 5; i++) {
+		for (i = 0; i < count; i++) {
 			int is_armed = (armed == i);
 
 			gfx_draw_glass_panel(&cards[i], 26, is_armed ? 225 : 170, is_armed);
@@ -988,14 +993,13 @@ int nova_app_power(int touch_ok)
 			}
 
 			if (ev & NEV_TAP) {
-				for (i = 0; i < 5; i++) {
+				for (i = 0; i < count; i++) {
 					if (!nova_inside(&cards[i], x, y))
 						continue;
 					if (armed == i) {
-						if (i == 0) return NORMAL_BOOT;
-						if (i == 1) return FASTBOOT;
-						if (i == 2) return RECOVERY_BOOT;
-						power_exec(i);
+						if (items[i].action >= 0)
+							return items[i].action;
+						power_exec(items[i].action == -1);
 						armed = -1;
 						break;
 					}

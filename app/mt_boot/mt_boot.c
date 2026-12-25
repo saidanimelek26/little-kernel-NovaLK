@@ -63,6 +63,9 @@
 #endif
 #include <target/cust_usb.h>
 #include <platform/mt_gpt.h>
+#ifdef SAMSUNG_ODIN_SUPPORT
+#include "odin.h"
+#endif
 #if defined(MTK_SECURITY_SW_SUPPORT)
 #include "oemkey.h"
 #endif
@@ -252,6 +255,16 @@ static struct udc_device surf_udc_device = {
 	.manufacturer   = USB_MANUFACTURER,
 	.product    = USB_PRODUCT_NAME,
 };
+
+#ifdef SAMSUNG_ODIN_SUPPORT
+static struct udc_device odin_udc_device = {
+	.vendor_id  = ODIN_USB_VENDOR_ID,
+	.product_id = ODIN_USB_PRODUCT_ID,
+	.version_id = ODIN_USB_VERSION_ID,
+	.manufacturer   = ODIN_USB_MANUFACTURER,
+	.product    = ODIN_USB_PRODUCT,
+};
+#endif
 
 typedef enum BUILD_TYPE {
 	BUILD_TYPE_USER         = 0,
@@ -2006,6 +2019,9 @@ static void set_serial_num(void)
 set_serialno:
 	//pal_log_err("Serial #: \"%s\"\n", sn_buf);
 	surf_udc_device.serialno = sn_buf;
+#ifdef SAMSUNG_ODIN_SUPPORT
+	odin_udc_device.serialno = sn_buf;
+#endif
 }
 
 void mt_boot_init(const struct app_descriptor *app)
@@ -2022,6 +2038,10 @@ void mt_boot_init(const struct app_descriptor *app)
 
 	if (g_boot_mode == FASTBOOT)
 		goto fastboot;
+#ifdef SAMSUNG_ODIN_SUPPORT
+	if (g_boot_mode == DOWNLOAD_BOOT)
+		goto odin_download;
+#endif
 
 #ifdef MTK_SECURITY_SW_SUPPORT
 #if MTK_FORCE_VERIFIED_BOOT_SIG_VFY
@@ -2059,6 +2079,19 @@ fastboot:
 	sz = target_get_max_flash_size();
 	fastboot_init(target_get_scratch_address(), sz);
 	udc_start();
+	return;
+
+#ifdef SAMSUNG_ODIN_SUPPORT
+odin_download:
+	if (!usb_init)
+		udc_init(&odin_udc_device);
+
+	mt_part_dump();
+	sz = target_get_max_flash_size();
+	odin_init(target_get_scratch_address(), sz);
+	udc_start();
+	return;
+#endif
 
 #ifdef MTK_DEBUG_SHELL
 lk_debug:

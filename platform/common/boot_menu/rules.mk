@@ -19,3 +19,7 @@ OBJS += \
 	$(LOCAL_DIR)/novaos.o \
 	$(LOCAL_DIR)/consys.o \
 	$(LOCAL_DIR)/consys_fw.o
+
+ifeq ($(strip $(SAMSUNG_ODIN_SUPPORT)),yes)
+OBJS += $(LOCAL_DIR)/odin_ui.o
+endif

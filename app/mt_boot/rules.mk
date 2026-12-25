@@ -26,6 +26,10 @@ OBJS += \
 	$(LOCAL_DIR)/bootargs.o \
 	$(LOCAL_DIR)/fdt_op.o
 
+ifeq ($(strip $(SAMSUNG_ODIN_SUPPORT)),yes)
+OBJS += $(LOCAL_DIR)/odin.o
+endif
+
 ifeq ($(FASTBOOT_PARALLEL_DOWNLOAD),yes)
 OBJS += \
 	$(LOCAL_DIR)/mtransfer/bulk_process.o \

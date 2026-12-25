@@ -126,6 +126,12 @@ DRVGEN_OUT := $(BUILDDIR)
 PTGEN_OUT := $(BOOTLOADER_OUT)
 
 include project/$(PROJECT).mk
+ifeq ($(strip $(SAMSUNG_ODIN_SUPPORT)),yes)
+DEFINES += SAMSUNG_ODIN_SUPPORT
+ifneq ($(strip $(SAMSUNG_ODIN_MODEL)),)
+CFLAGS += -DSAMSUNG_ODIN_MODEL="\"$(strip $(SAMSUNG_ODIN_MODEL))\""
+endif
+endif
 include make/rat_config.mk
 include target/$(TARGET)/rules.mk
 include dev/rules.mk

@@ -1260,6 +1260,15 @@ void gfx_draw_icon(int icon, int cx, int cy, int sz, u32 color)
 		gfx_fill_rect(cx - t / 2, cy - s, t, s * 2, color);
 		break;
 
+	case ICON_DOWNLOAD:
+		gfx_draw_line(cx, cy - r + 4, cx, cy + s - 2, t, color);
+		gfx_draw_line(cx - s, cy, cx, cy + s, t, color);
+		gfx_draw_line(cx + s, cy, cx, cy + s, t, color);
+		gfx_draw_line(cx - r + 6, cy + r - 4, cx + r - 6, cy + r - 4, t, color);
+		gfx_draw_line(cx - r + 6, cy + s + 1, cx - r + 6, cy + r - 4, t, color);
+		gfx_draw_line(cx + r - 6, cy + s + 1, cx + r - 6, cy + r - 4, t, color);
+		break;
+
 	case ICON_NOVAOS:
 		gfx_fill_rrect(cx - r + 4, cy - r + 4, r - 7, r - 7, 4, color);
 		gfx_fill_rrect(cx + 3, cy - r + 4, r - 7, r - 7, 4, color);

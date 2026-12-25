@@ -146,7 +146,7 @@ static void draw_hero_widget(void)
 	gfx_draw_text(g_hero_r.x + 28, g_hero_r.y + 138, 2, t->text_dim, sub);
 
 	gfx_draw_pill(g_hero_r.x + g_hero_r.w - 238, g_hero_r.y + 24, 212, 44,
-		      t->accent_glow, t->accent, "NOVA OS 2.0", 2);
+		      t->accent_glow, t->accent, "NOVA OS 3.0", 2);
 
 	if (pct < 0)
 		pct = 0;
