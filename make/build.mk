@@ -14,7 +14,8 @@ $(OUTBIN): $(OUTELF)
 	$(NOECHO)$(SIZE) $<
 	$(NOCOPY)$(OBJCOPY) -O binary $< $@
 	$(NOECHO)cp -f $@ $(BUILDDIR)/lk-no-mtk-header.bin
-	$(MKIMAGE) $@ img_hdr_lk.cfg > $(BUILDDIR)/lk_header.bin
+	$(NOECHO)tr -d '\r' < img_hdr_lk.cfg > $(BUILDDIR)/img_hdr_lk.cfg
+	$(MKIMAGE) $@ $(BUILDDIR)/img_hdr_lk.cfg > $(BUILDDIR)/lk_header.bin
 	$(NOECHO)mv $(BUILDDIR)/lk_header.bin $@
 
 MAIN_DTB_HEADER := $(if $(wildcard $(LK_TOP_DIR)/target/$(TARGET)/main_dtb_header.bin),$(LK_TOP_DIR)/target/$(TARGET)/main_dtb_header.bin,$(LK_TOP_DIR)/main_dtb_header.bin)
