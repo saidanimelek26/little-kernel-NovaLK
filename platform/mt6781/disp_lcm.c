@@ -38,6 +38,7 @@
 
 #include <libfdt.h>
 #include <lk_builtin_dtb.h>
+#include <mt_boot.h>
 extern void *g_fdt;
 extern unsigned char lcm_name_list[][128];
 #if defined(MTK_LCM_DEVICE_TREE_SUPPORT)
@@ -1224,6 +1225,10 @@ int disp_lcm_init(disp_lcm_handle *plcm)
 		isLCMConnected = 1;
 #endif
 		plcm->is_connected = isLCMConnected;
+		if (isLCMConnected)
+			cmdline_append("is_lcm_connected=1");
+		else
+			cmdline_append("is_lcm_connected=0");
 
 		//ddp_dsi_start(DISP_MODULE_DSI0, NULL);
 		//DSI_BIST_Pattern_Test(DISP_MODULE_DSI0,NULL,true, 0x00ffff00);

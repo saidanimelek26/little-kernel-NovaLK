@@ -9,6 +9,11 @@ OBJS += \
 	$(LOCAL_DIR)/tpd.o \
 	$(LOCAL_DIR)/tpd_himax.o
 
+ifeq ($(MTK_TPD_FT3518_SUPPORT),yes)
+OBJS += $(LOCAL_DIR)/tpd_fts.o
+DEFINES += MTK_TPD_FT3518_SUPPORT
+endif
+
 # SPI transport for the HX83102D (Realme C21).  Needs the generic MTK SPI
 # controller from platform/common/spi.
 ifeq ($(MTK_SPI_SUPPORT),yes)

@@ -4,6 +4,9 @@
 #include <platform/mt_gpt.h>
 #include <platform/timer.h>
 #include <platform/upmu_common.h>
+#ifdef TARGET_FLEUR
+#include <platform/mt_gpio.h>
+#endif
 #include <target/cust_key.h>
 #include <video.h>
 #ifdef MTK_TPD_SUPPORT
@@ -28,13 +31,45 @@ static ulong g_haptic_dur;
 
 static void vibr_hw_set(int on)
 {
+#ifdef TARGET_FLEUR
+	mt_set_gpio_mode(GPIO173 | 0x80000000, GPIO_MODE_00);
+	mt_set_gpio_dir(GPIO173 | 0x80000000, GPIO_DIR_OUT);
+	mt_set_gpio_mode(GPIO171 | 0x80000000, GPIO_MODE_00);
+	mt_set_gpio_dir(GPIO171 | 0x80000000, GPIO_DIR_OUT);
+	if (on) {
+		mt_set_gpio_out(GPIO173 | 0x80000000, GPIO_OUT_ONE);
+	} else {
+		mt_set_gpio_out(GPIO171 | 0x80000000, GPIO_OUT_ZERO);
+		mt_set_gpio_out(GPIO173 | 0x80000000, GPIO_OUT_ZERO);
+	}
+#else
 	if (on) {
 		pmic_set_register_value(PMIC_RG_VIBR_VOSEL, VIBR_VOSEL_2V8);
 		pmic_set_register_value(PMIC_RG_LDO_VIBR_EN, 1);
 	} else {
 		pmic_set_register_value(PMIC_RG_LDO_VIBR_EN, 0);
 	}
+#endif
 }
+
+#ifdef TARGET_FLEUR
+static void vibr_fleur_pulse(int ms)
+{
+	int cycles = ms / 5;
+	int i;
+
+	if (cycles < 1)
+		cycles = 1;
+	vibr_hw_set(1);
+	for (i = 0; i < cycles; i++) {
+		mt_set_gpio_out(GPIO171 | 0x80000000, GPIO_OUT_ONE);
+		udelay(2500);
+		mt_set_gpio_out(GPIO171 | 0x80000000, GPIO_OUT_ZERO);
+		udelay(2500);
+	}
+	vibr_hw_set(0);
+}
+#endif
 
 void nova_haptic_set_enabled(int enabled)
 {
@@ -54,6 +89,11 @@ void nova_haptic_pulse(int ms)
 		return;
 	if (ms > 120)
 		ms = 120;
+
+#ifdef TARGET_FLEUR
+	vibr_fleur_pulse(ms);
+	return;
+#endif
 
 	vibr_hw_set(1);
 	g_haptic_active = 1;
@@ -76,6 +116,12 @@ void nova_haptic_error(void)
 {
 	if (!g_haptic_enabled)
 		return;
+#ifdef TARGET_FLEUR
+	vibr_fleur_pulse(25);
+	mdelay(35);
+	vibr_fleur_pulse(25);
+	return;
+#endif
 	vibr_hw_set(1);
 	g_haptic_active = 1;
 	g_haptic_phase = 1;

@@ -7,6 +7,9 @@
 #include <dev/tpd.h>
 #include <target/cust_tpd.h>
 #include "tpd_himax.h"
+#ifdef MTK_TPD_FT3518_SUPPORT
+#include "tpd_fts.h"
+#endif
 
 #define TPD_MAX_BUS	6
 #define TPD_I2C_ADDR	0x48
@@ -23,6 +26,7 @@ static char tpd_label[16] = "touch";
 #define TPD_TRANSPORT_NONE	0
 #define TPD_TRANSPORT_SPI	1
 #define TPD_TRANSPORT_I2C	2
+#define TPD_TRANSPORT_FTS	3
 
 static int tpd_transport = TPD_TRANSPORT_NONE;
 
@@ -127,6 +131,13 @@ static int tpd_dt_lookup(int *bus, u8 *addr, int *rst_gpio)
 
 static void tpd_set_name(u32 product_id)
 {
+	if (tpd_transport == TPD_TRANSPORT_FTS) {
+		if (product_id == 0x5452)
+			strcpy(tpd_label, "FT3418");
+		else
+			strcpy(tpd_label, "FocalTech");
+		return;
+	}
 	if ((product_id & 0xffffff) == 0x83102d)
 		strcpy(tpd_label, "HX83102D");
 	else if ((product_id & 0xffff00) == 0x831100)
@@ -151,6 +162,20 @@ int tpd_init(void)
 
 	if (tpd_ready)
 		return 0;
+
+#ifdef MTK_TPD_FT3518_SUPPORT
+	if (fts_tpd_probe(&product_id) == 0) {
+		tpd_transport = TPD_TRANSPORT_FTS;
+		tpd_bus = TPD_I2C_BUS_DEFAULT;
+		tpd_product_id = product_id;
+		tpd_ready = 1;
+		tpd_set_name(tpd_product_id);
+		dprintf(CRITICAL, "tpd: %s ready on i2c%d addr 0x%x (id 0x%x)\n",
+			tpd_label, tpd_bus, addr, tpd_product_id);
+		return 0;
+	}
+	return -1;
+#endif
 
 	/*
 	 * 0. The C21 touch controller is wired to SPI2, not I2C.  This is
@@ -252,12 +277,19 @@ int tpd_read(int *x, int *y)
 
 	ret = 0;
 	switch (tpd_transport) {
+#ifdef MTK_SPI_SUPPORT
 	case TPD_TRANSPORT_SPI:
 		ret = himax_spi_tpd_read_event(&px, &py);
 		break;
+#endif
 	case TPD_TRANSPORT_I2C:
 		ret = himax_tpd_read_event(&px, &py);
 		break;
+#ifdef MTK_TPD_FT3518_SUPPORT
+	case TPD_TRANSPORT_FTS:
+		ret = fts_tpd_read_event(&px, &py);
+		break;
+#endif
 	default:
 		return -1;
 	}

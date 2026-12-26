@@ -68,15 +68,15 @@ static void cmd_oem_novalk_info(const char *arg, void *data, unsigned sz)
 	snprintf(msg, sizeof(msg), "SoC: MT6781 HW=0x%04X SW=0x%04X",
 		 mt_get_chip_hw_ver(), mt_get_chip_sw_ver());
 	fastboot_info(msg);
-	snprintf(msg, sizeof(msg), "Board: %s HWC=%s SKU=%s LVL=%d",
+	snprintf(msg, sizeof(msg), "Board: %s HWC=%s SKU=%s (%s)",
 		 fleur_get_board_str(), fleur_get_hwc(),
-		 fleur_get_sku(), fleur_get_hwlevel());
+		 fleur_get_sku(), fleur_get_hwlevel_str());
 	fastboot_info(msg);
 	snprintf(msg, sizeof(msg), "RAM: %u MB  State: %s",
 		 (unsigned)ram, get_unlocked_status() ? "UNLOCKED" : "LOCKED");
 	fastboot_info(msg);
-	snprintf(msg, sizeof(msg), "Battery: %d mV (%d%%) Charger: %s",
-		 mv, fb_bat_pct(mv),
+	snprintf(msg, sizeof(msg), "Battery: %d mV (%d%%) ID=%d Charger: %s",
+		 mv, fb_bat_pct(mv), fleur_get_battery_id(),
 		 pmic_chrdet_status() == KAL_TRUE ? "ON" : "OFF");
 	fastboot_info(msg);
 	snprintf(msg, sizeof(msg), "Backlight: %d%%", novalk_backlight_get_percent());

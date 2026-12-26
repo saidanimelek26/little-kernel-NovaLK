@@ -78,6 +78,7 @@ INCLUDES += -I$(LOCAL_DIR)/inc
 
 OBJS += \
 	$(LOCAL_DIR)/init.o \
+	$(LOCAL_DIR)/ds28e16.o \
 	$(LOCAL_DIR)/cust_display.o \
 	$(LOCAL_DIR)/cust_leds.o \
 	$(LOCAL_DIR)/power_off.o \

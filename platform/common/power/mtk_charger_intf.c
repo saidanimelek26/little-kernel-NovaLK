@@ -44,6 +44,7 @@
 #include "mtk_charger_intf.h"
 #include "mt6370_pmu_charger.h"
 #include "bq25601.h"
+#include "bq2589x.h"
 #include "fan5405.h"
 #include "mt6360_pmu_charger.h"
 #include "mt6362_pmu_charger.h"
@@ -55,7 +56,9 @@
 
 static struct mtk_charger_info *mchr_info_list[MAX_MCHR_INFO_SIZE];
 static int (*mtk_charger_init_list[])(void) = {
-#if defined(MTK_BQ25601_SUPPORT)
+#if defined(MTK_BQ2589X_CHARGER_SUPPORT)
+	bq2589x_probe,
+#elif defined(MTK_BQ25601_SUPPORT)
 	bq25601_chg_probe,	
 #else
 	#if defined(MTK_FAN5405_CHARGER_SUPPORT)

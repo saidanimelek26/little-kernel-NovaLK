@@ -1,0 +1,163 @@
+#include <string.h>
+#include <printf.h>
+#include <platform/mt_typedefs.h>
+#include <platform/mt_gpio.h>
+#include <platform/mt_i2c.h>
+#include <platform/timer.h>
+#include <dev/tpd.h>
+#include <target/cust_tpd.h>
+#include "tpd_fts.h"
+
+#define FTS_REG_CHIP_ID		0xA3
+#define FTS_REG_CHIP_ID2	0x9F
+#define FTS_TOUCH_DOWN		0
+#define FTS_TOUCH_CONTACT	2
+#define FTS_MAX_ID		10
+
+extern struct tpd_diag g_tpd_diag;
+
+static struct mt_i2c_t fts_i2c;
+static int fts_ready;
+
+static int fts_i2c_read_regs(u8 reg, u8 *buf, u32 len)
+{
+	u8 tmp[8];
+	u32 ret;
+
+	if (len == 0 || len > sizeof(tmp))
+		return -1;
+
+	tmp[0] = reg;
+	ret = i2c_write_read(&fts_i2c, tmp, 1, len);
+	if (ret != I2C_OK)
+		return -1;
+
+	memcpy(buf, tmp, len);
+	return 0;
+}
+
+static void fts_hw_init(void)
+{
+#ifdef TPD_SCL_GPIO
+	mt_set_gpio_mode(TPD_SCL_GPIO | 0x80000000, TPD_I2C_GPIO_MODE);
+	mt_set_gpio_mode(TPD_SDA_GPIO | 0x80000000, TPD_I2C_GPIO_MODE);
+#endif
+
+#ifdef TPD_INT_GPIO
+	mt_set_gpio_mode(TPD_INT_GPIO | 0x80000000, GPIO_MODE_00);
+	mt_set_gpio_dir(TPD_INT_GPIO | 0x80000000, GPIO_DIR_IN);
+	mt_set_gpio_pull_enable(TPD_INT_GPIO | 0x80000000, GPIO_PULL_ENABLE);
+	mt_set_gpio_pull_select(TPD_INT_GPIO | 0x80000000, GPIO_PULL_UP);
+#endif
+
+#if TPD_RST_GPIO_DEFAULT >= 0
+	mt_set_gpio_mode(TPD_RST_GPIO_DEFAULT | 0x80000000, GPIO_MODE_00);
+	mt_set_gpio_dir(TPD_RST_GPIO_DEFAULT | 0x80000000, GPIO_DIR_OUT);
+	mt_set_gpio_out(TPD_RST_GPIO_DEFAULT | 0x80000000, GPIO_OUT_ZERO);
+	mdelay(5);
+#endif
+
+#ifdef TPD_AVDD_GPIO
+	mt_set_gpio_mode(TPD_AVDD_GPIO | 0x80000000, GPIO_MODE_00);
+	mt_set_gpio_dir(TPD_AVDD_GPIO | 0x80000000, GPIO_DIR_OUT);
+	mt_set_gpio_out(TPD_AVDD_GPIO | 0x80000000, GPIO_OUT_ONE);
+	mdelay(20);
+#endif
+
+#if TPD_RST_GPIO_DEFAULT >= 0
+	mt_set_gpio_out(TPD_RST_GPIO_DEFAULT | 0x80000000, GPIO_OUT_ONE);
+	mdelay(200);
+#endif
+}
+
+int fts_tpd_probe(u32 *product_id)
+{
+	u8 id_h = 0, id_l = 0;
+	int retry;
+
+	memset(&g_tpd_diag, 0, sizeof(g_tpd_diag));
+	g_tpd_diag.last_cnt = 0xff;
+	g_tpd_diag.attempts = 1;
+	g_tpd_diag.stage = TPD_STAGE_PADS;
+
+	fts_hw_init();
+
+	g_tpd_diag.stage = TPD_STAGE_LINK;
+	memset(&fts_i2c, 0, sizeof(fts_i2c));
+	fts_i2c.id = TPD_I2C_BUS_DEFAULT;
+	fts_i2c.addr = TPD_I2C_ADDR_DEFAULT;
+	fts_i2c.mode = FS_MODE;
+	fts_i2c.speed = 400;
+
+	for (retry = 0; retry < 5; retry++) {
+		if (fts_i2c_read_regs(FTS_REG_CHIP_ID, &id_h, 1) == 0 &&
+		    fts_i2c_read_regs(FTS_REG_CHIP_ID2, &id_l, 1) == 0 &&
+		    id_h != 0x00 && id_h != 0xFF) {
+			g_tpd_diag.id_raw[0] = id_h;
+			g_tpd_diag.id_raw[1] = id_l;
+			g_tpd_diag.id = ((u32)id_h << 8) | id_l;
+			g_tpd_diag.link_ok = 1;
+			g_tpd_diag.stage = TPD_STAGE_READY;
+			g_tpd_diag.err = TPD_ERR_NONE;
+			fts_ready = 1;
+			if (product_id)
+				*product_id = g_tpd_diag.id;
+			return 0;
+		}
+		if (retry == 2) {
+			fts_i2c.mode = ST_MODE;
+			fts_i2c.speed = 100;
+		}
+		mdelay(20);
+	}
+
+	g_tpd_diag.err = TPD_ERR_NO_CHIP;
+	return -1;
+}
+
+int fts_tpd_read_event(int *x, int *y)
+{
+	u8 buf[7];
+	u8 point_num, event, point_id;
+	int px, py;
+
+	if (!fts_ready)
+		return -1;
+
+#ifdef TPD_INT_GPIO
+	g_tpd_diag.int_level = mt_get_gpio_in(TPD_INT_GPIO | 0x80000000);
+#endif
+
+	if (fts_i2c_read_regs(0x00, buf, sizeof(buf)) < 0) {
+		g_tpd_diag.xfer_errors++;
+		return 0;
+	}
+
+	g_tpd_diag.frames++;
+	point_num = buf[2] & 0x0F;
+	g_tpd_diag.last_cnt = point_num;
+
+	if (point_num == 0 || point_num > TPD_MAX_POINTS) {
+		g_tpd_diag.idle_frames++;
+		return 0;
+	}
+
+	event = buf[3] >> 6;
+	point_id = buf[5] >> 4;
+	if (point_id >= FTS_MAX_ID ||
+	    (event != FTS_TOUCH_DOWN && event != FTS_TOUCH_CONTACT)) {
+		g_tpd_diag.idle_frames++;
+		return 0;
+	}
+
+	px = ((buf[3] & 0x0F) << 8) | buf[4];
+	py = ((buf[5] & 0x0F) << 8) | buf[6];
+
+	g_tpd_diag.raw_x = px;
+	g_tpd_diag.raw_y = py;
+	g_tpd_diag.touch_frames++;
+
+	*x = px;
+	*y = py;
+	return 1;
+}

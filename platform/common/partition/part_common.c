@@ -412,6 +412,15 @@ static void partition_commandline_bootdevice(void)
 		return;
 	}
 	remain -= ret;
+#ifdef TARGET_FLEUR
+	ret = snprintf(bootdev_buf, BOOT_DEV_BUF_SIZE, ",soc/%08x.msdc,%08x.msdc", MSDC0_BASE, MSDC0_BASE);
+	if (ret > 0) {
+		boot_device = strncat(boot_device, bootdev_buf, remain);
+		if (boot_device == NULL)
+			return;
+		remain -= ret;
+	}
+#endif
 #endif
 #ifdef UFS_HCI_BASE
 	ret = snprintf(bootdev_buf, BOOT_DEV_BUF_SIZE, ",soc/%08x.ufshci", UFS_HCI_BASE);
