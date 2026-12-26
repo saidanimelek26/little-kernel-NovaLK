@@ -24,11 +24,22 @@ $(OUTELF)-dtb.img: $(OUTBIN)
 	@echo adding dtb: $@
 	$(NOECHO)cat $< $(MAIN_DTB_HEADER) > $@
 
+CERT_WRAP_MODE ?= wrap
+
+$(OUTELF)-wrap.img: $(OUTELF)-dtb.img $(CERT_WRAP_STOCK) $(LK_TOP_DIR)/scripts/cert_wrap.py
+	@echo "wrapping cert2 ($(CERT_WRAP_MODE)): $@"
+	$(NOECHO)python3 $(LK_TOP_DIR)/scripts/cert_wrap.py --stock $(CERT_WRAP_STOCK) --input $< --out $@ --mode $(CERT_WRAP_MODE)
+
+ifeq ($(CERT_WRAP),yes)
+$(OUTELF)-sign.img: $(OUTELF)-wrap.img
+	@cp -f $< $@
+else
 $(OUTELF)-sign.img: $(OUTELF)-dtb.img
 	@mv $(OUTBIN) $(OUTELF)-bin.img
 	@cp $< $(OUTBIN)
 	@echo signing image: $@
 	$(NOECHO)perl $(LK_TOP_DIR)/scripts/sign/SignTool.pl "$(PROJECT)" "$(PROJECT)" "$(LK_TOP_DIR)/certs" "yes" "2048" "true" "$(BUILDDIR)" "lk.img" "no"
+endif
 
 ifeq ($(ENABLE_TRUSTZONE), 1)
 $(OUTELF): $(ALLOBJS) $(LINKER_SCRIPT) $(OUTPUT_TZ_BIN)
