@@ -17,9 +17,11 @@ $(OUTBIN): $(OUTELF)
 	$(MKIMAGE) $@ img_hdr_lk.cfg > $(BUILDDIR)/lk_header.bin
 	$(NOECHO)mv $(BUILDDIR)/lk_header.bin $@
 
+MAIN_DTB_HEADER := $(if $(wildcard $(LK_TOP_DIR)/target/$(TARGET)/main_dtb_header.bin),$(LK_TOP_DIR)/target/$(TARGET)/main_dtb_header.bin,$(LK_TOP_DIR)/main_dtb_header.bin)
+
 $(OUTELF)-dtb.img: $(OUTBIN)
 	@echo adding dtb: $@
-	$(NOECHO)cat $< $(LK_TOP_DIR)/main_dtb_header.bin > $@
+	$(NOECHO)cat $< $(MAIN_DTB_HEADER) > $@
 
 $(OUTELF)-sign.img: $(OUTELF)-dtb.img
 	@mv $(OUTBIN) $(OUTELF)-bin.img

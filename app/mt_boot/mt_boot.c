@@ -1771,11 +1771,15 @@ int boot_linux_from_storage(void)
 	 */
 	bootargs_init((void *)tags_target_addr);
 
-	/* Realme C21 / RMX3201: the stock LK exported the project name via
-	 * androidboot.prjname.  Keep the same value for OPPO components that
-	 * still parse the command line instead of the oplus_project node.
-	 */
+#ifdef TARGET_RMX2180
 	cmdline_append("androidboot.prjname=20701");
+#endif
+#ifdef TARGET_FLEUR
+	{
+		extern void fleur_append_cmdline(void);
+		fleur_append_cmdline();
+	}
+#endif
 
 	custom_port_in_kernel(g_boot_mode, cmdline_get());
 

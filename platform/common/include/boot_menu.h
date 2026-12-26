@@ -11,8 +11,26 @@
 #if !defined (__BOOT_MENU_H__)
 #define __BOOT_MENU_H__
 
+#include <target/board.h>
+
 #define NOVALK_CREDIT_PREFIX	"Developed by "
 #define NOVALK_CREDIT_NAME	"Melek Saidani"
+
+#ifndef NOVALK_DEVICE_SHORT
+#define NOVALK_DEVICE_SHORT	"REALME C21"
+#endif
+#ifndef NOVALK_DEVICE_BANNER
+#define NOVALK_DEVICE_BANNER	"REALME C21  -  RMX3201"
+#endif
+#ifndef NOVALK_DEVICE_MODEL
+#define NOVALK_DEVICE_MODEL	"Realme C21 (RMX3201)"
+#endif
+#ifndef NOVALK_SOC_NAME
+#define NOVALK_SOC_NAME		"MT6765"
+#endif
+#ifndef NOVALK_ODIN_MODEL_STR
+#define NOVALK_ODIN_MODEL_STR	"RMX3201"
+#endif
 
 void boot_menu_select(void);
 

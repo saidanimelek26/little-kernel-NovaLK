@@ -89,7 +89,7 @@ static void odin_info_collect(void)
 #ifdef SAMSUNG_ODIN_MODEL
 	odin_info_add("MODEL", SAMSUNG_ODIN_MODEL, 0x38BDF8);
 #else
-	odin_info_add("MODEL", "RMX3201", 0x38BDF8);
+	odin_info_add("MODEL", NOVALK_ODIN_MODEL_STR, 0x38BDF8);
 #endif
 
 	unlocked = get_unlocked_status();
@@ -102,8 +102,8 @@ static void odin_info_collect(void)
 
 	hw = mt_get_chip_hw_ver();
 	if (hw) {
-		snprintf(buf, sizeof(buf), "MT6765  0x%04X / 0x%04X",
-			 hw, mt_get_chip_sw_ver());
+		snprintf(buf, sizeof(buf), "%s  0x%04X / 0x%04X",
+			 NOVALK_SOC_NAME, hw, mt_get_chip_sw_ver());
 		odin_info_add("CHIPSET", buf, 0xFFFFFF);
 	}
 
@@ -363,7 +363,7 @@ void novalk_odin_ui_show(void)
 			  ICON_DOWNLOAD, 0x0284C7, 0x0EA5E9, 0);
 	gfx_draw_text_shadow(g_hero_r.x + 134, g_hero_r.y + 26, 3, 0xFFFFFF, "DOWNLOAD MODE");
 	gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, 0x38BDF8,
-		      "REALME C21  -  ODIN / AT");
+		      NOVALK_DEVICE_SHORT "  -  ODIN / AT");
 	y += g_hero_r.h + 22;
 
 	g_info_r.x = mx;

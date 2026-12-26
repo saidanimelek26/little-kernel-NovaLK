@@ -112,8 +112,8 @@ static void fb_info_collect(void)
 
 	hw = mt_get_chip_hw_ver();
 	if (hw) {
-		snprintf(buf, sizeof(buf), "MT6765  0x%04X / 0x%04X",
-			 hw, mt_get_chip_sw_ver());
+		snprintf(buf, sizeof(buf), "%s  0x%04X / 0x%04X",
+			 NOVALK_SOC_NAME, hw, mt_get_chip_sw_ver());
 		fb_info_add("CHIPSET", buf, 0xFFFFFF);
 	}
 
@@ -344,7 +344,7 @@ void novalk_fastboot_ui_show(void)
 			  ICON_FASTBOOT, 0x2563EB, 0x06B6D4, 0);
 	gfx_draw_text_shadow(g_hero_r.x + 134, g_hero_r.y + 26, 3, 0xFFFFFF, "FASTBOOT MODE");
 	gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, t->accent,
-		      "REALME C21  -  USB FASTBOOT");
+		      NOVALK_DEVICE_SHORT "  -  USB FASTBOOT");
 	y += g_hero_r.h + 22;
 
 	g_info_r.x = mx;

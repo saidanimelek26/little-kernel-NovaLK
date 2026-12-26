@@ -7,6 +7,9 @@
 #include <sys/types.h>
 #include <platform/mt_typedefs.h>
 #include <platform/mt_gpt.h>
+#ifdef MTK_AB_OTA_UPDATER
+#include <bootctrl.h>
+#endif
 #include "lock_store.h"
 
 extern ssize_t partition_read(const char *part_name, off_t offset, u8 *data,
@@ -50,6 +53,24 @@ static int cur_slot = -1;
 static u64 part_size;
 static int part_ok;
 static int writable;
+static char lock_part[32] = NOVALK_LOCK_PART;
+
+static void resolve_lock_part(void)
+{
+	if (partition_get_index_by_name(NOVALK_LOCK_PART) >= 0) {
+		snprintf(lock_part, sizeof(lock_part), "%s", NOVALK_LOCK_PART);
+		return;
+	}
+#ifdef MTK_AB_OTA_UPDATER
+	{
+		const char *sfx = get_suffix();
+		if (sfx && sfx[0])
+			snprintf(lock_part, sizeof(lock_part), "%s%s", NOVALK_LOCK_PART, sfx);
+		else
+			snprintf(lock_part, sizeof(lock_part), "%s_a", NOVALK_LOCK_PART);
+	}
+#endif
+}
 
 static void prefs_set_defaults(struct novalk_prefs *p)
 {
@@ -375,7 +396,7 @@ static int area_is_free(void)
 	u32 img_size;
 	u64 off;
 
-	if (partition_read(NOVALK_LOCK_PART, 0, sec, SECTOR) != SECTOR)
+	if (partition_read(lock_part, 0, sec, SECTOR) != SECTOR)
 		return 0;
 
 	magic = *(u32 *)(void *)sec;
@@ -389,7 +410,7 @@ static int area_is_free(void)
 
 	for (off = part_size - SLOT_AREA - BLANK_GUARD;
 	     off < part_size - SLOT_AREA; off += SECTOR) {
-		if (partition_read(NOVALK_LOCK_PART, (off_t)off, sec, SECTOR) !=
+		if (partition_read(lock_part, (off_t)off, sec, SECTOR) !=
 		    SECTOR)
 			return 0;
 		if (!sector_blank(sec))
@@ -418,12 +439,12 @@ static int store_rec(const struct lock_rec *src)
 	slot = (cur_slot == 0) ? 1 : 0;
 
 	memcpy(buf, &r, SECTOR);
-	if (partition_write(NOVALK_LOCK_PART, (off_t)slot_off(slot), buf,
+	if (partition_write(lock_part, (off_t)slot_off(slot), buf,
 			    SECTOR) != SECTOR)
 		return -1;
 
 	/* Read back: only trust the write if the data really is there. */
-	if (partition_read(NOVALK_LOCK_PART, (off_t)slot_off(slot), chk,
+	if (partition_read(lock_part, (off_t)slot_off(slot), chk,
 			   SECTOR) != SECTOR)
 		return -1;
 	if (memcmp(buf, chk, SECTOR) != 0)
@@ -451,21 +472,23 @@ void lockstore_init(void)
 	part_ok = 0;
 	writable = 0;
 
-	if (partition_get_index_by_name(NOVALK_LOCK_PART) < 0)
+	resolve_lock_part();
+
+	if (partition_get_index_by_name(lock_part) < 0)
 		return;
 
-	part_size = partition_get_size_by_name(NOVALK_LOCK_PART);
+	part_size = partition_get_size_by_name(lock_part);
 	if (part_size < MIN_PART_SIZE || (part_size % SECTOR) != 0)
 		return;
 
 	part_ok = 1;
 
-	if (partition_read(NOVALK_LOCK_PART, (off_t)slot_off(0), sec, SECTOR) ==
+	if (partition_read(lock_part, (off_t)slot_off(0), sec, SECTOR) ==
 	    SECTOR) {
 		memcpy(&a, sec, SECTOR);
 		va = rec_valid(&a);
 	}
-	if (partition_read(NOVALK_LOCK_PART, (off_t)slot_off(1), sec, SECTOR) ==
+	if (partition_read(lock_part, (off_t)slot_off(1), sec, SECTOR) ==
 	    SECTOR) {
 		memcpy(&b, sec, SECTOR);
 		vb = rec_valid(&b);
