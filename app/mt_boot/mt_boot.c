@@ -1480,6 +1480,9 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 
 	/* This depends on target_fdt_firmware, must after target_fdt_firmware */
 	ccci_update_md_opt_to_fdt_firmware(fdt);
+	extern void save_pllk_log(void) __attribute__((weak));
+	if (save_pllk_log)
+		save_pllk_log();
 	/* Return the mb before stepping into kernel */
 	mboot_free_bootimg_from_mblock();
 	mboot_free_lk_scratch_from_mblock();
