@@ -43,11 +43,6 @@ void novalk_lock_settings(int touch_ok);
 void novalk_os_run(int touch_ok);
 int  novalk_os_run_ex(int touch_ok);
 
-int novalk_consys_probe(char (*lines)[46], int max, int *count);
-int novalk_consys_stage2(char (*lines)[46], int max, int *count);
-int novalk_consys_stage3(char (*lines)[46], int max, int *count);
-int novalk_consys_stage4(char (*lines)[46], int max, int *count);
-
 void novalk_fastboot_ui_show(void);
 void novalk_fastboot_ui_usb(int online);
 void novalk_fastboot_ui_cmd(const char *cmd);

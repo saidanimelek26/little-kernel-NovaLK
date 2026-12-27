@@ -11,7 +11,8 @@
 
 #define PM_COLS		19
 #define PM_ROWS		21
-#define PM_TILE		36
+static int g_pm_tile = 36;
+#define PM_TILE		g_pm_tile
 #define PM_SUB		6
 #define PM_GHOSTS	4
 
@@ -229,50 +230,66 @@ static void draw_ghost_sprite(const struct pm_ghost *g, int cx, int cy, int rad,
 static void draw_hud(int touch_ok)
 {
 	const struct nova_theme *t = gfx_theme();
-	struct nova_rect hud = { 18, NOVA_STATUS_BAR_H + 12, W - 36, 108 };
+	int hi = gfx_is_fhd();
+	struct nova_rect hud;
 	char line[48];
 	int i;
 
-	gfx_draw_status_bar("PAC-MAN", touch_ok);
-	gfx_fill_rrect_vgrad(hud.x, hud.y, hud.w, hud.h, 22, t->surface_hi, t->bg_bot);
-	gfx_stroke_rrect(hud.x, hud.y, hud.w, hud.h, 22, 1, 0x5B7399);
+	hud.x = hi ? 36 : 18;
+	hud.y = NOVA_STATUS_BAR_H + (hi ? 18 : 12);
+	hud.w = W - 2 * hud.x;
+	hud.h = hi ? 152 : 108;
 
-	gfx_draw_text(hud.x + 22, hud.y + 14, 2, 0xFACC15, "PAC-MAN");
+	gfx_draw_status_bar("PAC-MAN", touch_ok);
+	gfx_fill_rrect_vgrad(hud.x, hud.y, hud.w, hud.h, hi ? 30 : 22, t->surface_hi, t->bg_bot);
+	gfx_stroke_rrect(hud.x, hud.y, hud.w, hud.h, hi ? 30 : 22, 1, 0x5B7399);
+
+	btn_exit.w = hi ? 188 : 132;
+	btn_exit.h = hi ? 82 : 56;
+	btn_exit.x = hud.x + hud.w - btn_exit.w - (hi ? 22 : 16);
+	btn_exit.y = hud.y + (hud.h - btn_exit.h) / 2;
+
+	gfx_draw_text(hud.x + (hi ? 30 : 22), hud.y + (hi ? 20 : 14),
+		      hi ? 3 : 2, 0xFACC15, "PAC-MAN");
 	snprintf(line, sizeof(line), "SCORE %d   BEST %d", score, best);
-	gfx_draw_text(hud.x + 22, hud.y + 56, 2, 0xFFFFFF, line);
+	gfx_draw_text_clip(hud.x + (hi ? 30 : 22), hud.y + (hi ? 84 : 56),
+			   btn_exit.x - hud.x - (hi ? 46 : 30),
+			   hi ? 3 : 2, 0xFFFFFF, line);
 
 	snprintf(line, sizeof(line), "L%d", level);
-	gfx_draw_text(hud.x + 178, hud.y + 14, 2, t->accent, line);
+	gfx_draw_text(hud.x + (hi ? 240 : 178), hud.y + (hi ? 20 : 14),
+		      hi ? 3 : 2, t->accent, line);
 
 	for (i = 0; i < lives && i < 4; i++)
-		draw_pac_sprite(hud.x + hud.w - 190 - i * 32, hud.y + 30, 10, PM_RIGHT, 2);
+		draw_pac_sprite(hud.x + hud.w - (hi ? 252 : 190) - i * (hi ? 44 : 32),
+				hud.y + (hi ? 42 : 30), hi ? 14 : 10, PM_RIGHT, 2);
 
-	btn_exit.w = 132;
-	btn_exit.h = 56;
-	btn_exit.x = hud.x + hud.w - btn_exit.w - 16;
-	btn_exit.y = hud.y + (hud.h - btn_exit.h) / 2;
-	gfx_draw_button(&btn_exit, "EXIT", 2, 0, 0, 0);
+	gfx_draw_button(&btn_exit, "EXIT", hi ? 3 : 2, 0, 0, 0);
 }
 
 static void draw_arrow_btn(const struct nova_rect *r, int dir)
 {
+	int hi = gfx_is_fhd();
 	int cx = r->x + r->w / 2;
 	int cy = r->y + r->h / 2;
-	int s = 18;
+	int s = hi ? 26 : 18;
+	int d1 = hi ? 12 : 8;
+	int d2 = hi ? 14 : 10;
+	int th = hi ? 7 : 5;
 
-	gfx_draw_button(r, NULL, 2, 0, 0, 0);
+	gfx_draw_button(r, NULL, hi ? 3 : 2, 0, 0, 0);
 	if (dir == PM_UP) {
-		gfx_draw_line(cx - s, cy + 8, cx, cy - 10, 5, 0xFFFFFF);
-		gfx_draw_line(cx, cy - 10, cx + s, cy + 8, 5, 0xFFFFFF);
+		gfx_draw_line(cx - s, cy + d1, cx, cy - d2, th, 0xFFFFFF);
+		gfx_draw_line(cx, cy - d2, cx + s, cy + d1, th, 0xFFFFFF);
 	} else if (dir == PM_DOWN) {
-		gfx_draw_line(cx - s, cy - 8, cx, cy + 10, 5, 0xFFFFFF);
-		gfx_draw_line(cx, cy + 10, cx + s, cy - 8, 5, 0xFFFFFF);
+		gfx_draw_line(cx - s, cy - d1, cx, cy + d2, th, 0xFFFFFF);
+		gfx_draw_line(cx, cy + d2, cx + s, cy - d1, th, 0xFFFFFF);
 	} else if (dir == PM_LEFT) {
-		gfx_draw_line(cx + 8, cy - s, cx - 10, cy, 5, 0xFFFFFF);
-		gfx_draw_line(cx - 10, cy, cx + 8, cy + s, 5, 0xFFFFFF);
+		gfx_draw_line(cx + d1, cy - s, cx - d2, cy, th, 0xFFFFFF);
+		gfx_draw_line(cx - d2, cy, cx + d1, cy + s, th, 0xFFFFFF);
 	} else {
-		gfx_draw_line(cx - 8, cy - s, cx + 10, cy, 5, 0xFFFFFF);
-		gfx_draw_line(cx + 10, cy, cx - 8, cy + s, 5, 0xFFFFFF);
+		gfx_draw_line(cx - d1, cy - s, cx + d2, cy, th, 0xFFFFFF);
+		gfx_draw_line(cx + d2, cy, cx - d1, cy + s, th, 0xFFFFFF);
 	}
 }
 
@@ -286,12 +303,13 @@ static void draw_dpad(void)
 
 static void draw_maze(int frame)
 {
+	int hi = gfx_is_fhd();
 	int r, c, i;
 
 	gfx_fill_rrect(ox - 8, oy - 8, PM_COLS * PM_TILE + 16,
-		       PM_ROWS * PM_TILE + 16, 18, 0x050914);
+		       PM_ROWS * PM_TILE + 16, hi ? 22 : 18, 0x050914);
 	gfx_stroke_rrect(ox - 8, oy - 8, PM_COLS * PM_TILE + 16,
-			 PM_ROWS * PM_TILE + 16, 18, 2, 0x1D4ED8);
+			 PM_ROWS * PM_TILE + 16, hi ? 22 : 18, 2, 0x1D4ED8);
 
 	for (r = 0; r < PM_ROWS; r++) {
 		int py = oy + r * PM_TILE;
@@ -302,15 +320,17 @@ static void draw_maze(int frame)
 
 			if (ch == '#') {
 				gfx_fill_rrect(px + 2, py + 2, PM_TILE - 4, PM_TILE - 4,
-					       7, 0x1E3A8A);
+					       hi ? 10 : 7, 0x1E3A8A);
 				gfx_stroke_rrect(px + 3, py + 3, PM_TILE - 6, PM_TILE - 6,
-						 6, 1, 0x38BDF8);
+						 hi ? 9 : 6, 1, 0x38BDF8);
 			} else if (ch == '-') {
-				gfx_fill_rect(px, py + PM_TILE / 2 - 3, PM_TILE, 6, 0xF472B6);
+				gfx_fill_rect(px, py + PM_TILE / 2 - (hi ? 4 : 3),
+					      PM_TILE, hi ? 8 : 6, 0xF472B6);
 			} else if (ch == '.') {
-				gfx_fill_circle(px + PM_TILE / 2, py + PM_TILE / 2, 4, 0xFDE68A);
+				gfx_fill_circle(px + PM_TILE / 2, py + PM_TILE / 2,
+						hi ? 6 : 4, 0xFDE68A);
 			} else if (ch == 'o') {
-				int pr = ((frame >> 2) & 1) ? 9 : 7;
+				int pr = ((frame >> 2) & 1) ? (hi ? 13 : 9) : (hi ? 10 : 7);
 				gfx_fill_circle(px + PM_TILE / 2, py + PM_TILE / 2, pr, 0xFEF08A);
 			}
 		}
@@ -320,10 +340,12 @@ static void draw_maze(int frame)
 		int fx = ox + 9 * PM_TILE + PM_TILE / 2;
 		int fy = oy + 11 * PM_TILE + PM_TILE / 2;
 
-		gfx_fill_circle(fx - 5, fy + 4, 6, 0xEF4444);
-		gfx_fill_circle(fx + 5, fy + 5, 6, 0xDC2626);
-		gfx_draw_line(fx - 4, fy - 2, fx + 1, fy - 9, 2, 0x22C55E);
-		gfx_draw_line(fx + 4, fy - 1, fx + 1, fy - 9, 2, 0x22C55E);
+		gfx_fill_circle(fx - (hi ? 7 : 5), fy + (hi ? 6 : 4), hi ? 9 : 6, 0xEF4444);
+		gfx_fill_circle(fx + (hi ? 7 : 5), fy + (hi ? 7 : 5), hi ? 9 : 6, 0xDC2626);
+		gfx_draw_line(fx - (hi ? 6 : 4), fy - (hi ? 3 : 2),
+			      fx + 1, fy - (hi ? 13 : 9), hi ? 3 : 2, 0x22C55E);
+		gfx_draw_line(fx + (hi ? 6 : 4), fy - (hi ? 2 : 1),
+			      fx + 1, fy - (hi ? 13 : 9), hi ? 3 : 2, 0x22C55E);
 	}
 
 	{
@@ -331,7 +353,7 @@ static void draw_maze(int frame)
 		int pcy = oy + pac_ty * PM_TILE + PM_TILE / 2 + (pac_sy * PM_TILE) / PM_SUB;
 		int mopen = (mouth_phase & 3) == 0 ? 0 : ((mouth_phase & 3) == 2 ? 2 : 1);
 
-		draw_pac_sprite(pcx, pcy, 15, pac_dir, mopen);
+		draw_pac_sprite(pcx, pcy, hi ? 21 : 15, pac_dir, mopen);
 	}
 
 	for (i = 0; i < PM_GHOSTS; i++) {
@@ -340,34 +362,36 @@ static void draw_maze(int frame)
 		int gcy = oy + ghosts[i].ty * PM_TILE + PM_TILE / 2 +
 			  (ghosts[i].sy * PM_TILE) / PM_SUB;
 
-		draw_ghost_sprite(&ghosts[i], gcx, gcy, 14, frame);
+		draw_ghost_sprite(&ghosts[i], gcx, gcy, hi ? 20 : 14, frame);
 	}
 }
 
 static void draw_overlay(const char *title, u32 col)
 {
+	int hi = gfx_is_fhd();
 	struct nova_rect card;
 	char line[36];
 
-	card.w = W - 120;
-	card.h = 340;
-	card.x = 60;
+	card.w = W - (hi ? 160 : 120);
+	card.h = hi ? 460 : 340;
+	card.x = (W - card.w) / 2;
 	card.y = oy + (PM_ROWS * PM_TILE - card.h) / 2;
 
-	gfx_draw_glass_panel(&card, 30, 232, 1);
-	gfx_draw_text_center(W / 2, card.y + 36, 4, col, title);
+	gfx_draw_glass_panel(&card, hi ? 40 : 30, 232, 1);
+	gfx_draw_text_center(W / 2, card.y + (hi ? 52 : 36), hi ? 5 : 4, col, title);
 
 	snprintf(line, sizeof(line), "SCORE %d", score);
-	gfx_draw_text_center(W / 2, card.y + 116, 3, 0xFACC15, line);
+	gfx_draw_text_center(W / 2, card.y + (hi ? 162 : 116), hi ? 4 : 3, 0xFACC15, line);
 
 	snprintf(line, sizeof(line), "BEST %d   LEVEL %d", best, level);
-	gfx_draw_text_center(W / 2, card.y + 178, 2, gfx_theme()->text_dim, line);
+	gfx_draw_text_center(W / 2, card.y + (hi ? 248 : 178), hi ? 3 : 2,
+			     gfx_theme()->text_dim, line);
 
-	btn_again.w = 300;
-	btn_again.h = 76;
+	btn_again.w = hi ? 420 : 300;
+	btn_again.h = hi ? 104 : 76;
 	btn_again.x = (W - btn_again.w) / 2;
-	btn_again.y = card.y + card.h - 104;
-	gfx_draw_button(&btn_again, "PLAY AGAIN", 2, 0, 1, 0);
+	btn_again.y = card.y + card.h - (hi ? 136 : 104);
+	gfx_draw_button(&btn_again, "PLAY AGAIN", hi ? 3 : 2, 0, 1, 0);
 }
 
 static void step_pacman(int *hud_dirty)
@@ -589,15 +613,25 @@ static int check_collisions(int *hud_dirty)
 
 static void layout_pacman(void)
 {
-	int pad_y, bw, bh, cx;
+	int hi = gfx_is_fhd();
+	int pad_y, bw, bh, cx, vgap, hgap, avail_top, dpad_h;
 
+	g_pm_tile = hi ? 52 : 36;
 	ox = (W - PM_COLS * PM_TILE) / 2;
-	oy = NOVA_STATUS_BAR_H + 138;
+	oy = NOVA_STATUS_BAR_H + (hi ? 196 : 138);
 
-	pad_y = oy + PM_ROWS * PM_TILE + 42;
-	bw = 136;
-	bh = 104;
+	bw = hi ? 248 : 136;
+	bh = hi ? 156 : 104;
+	vgap = hi ? 28 : 18;
+	hgap = hi ? 32 : 22;
 	cx = W / 2;
+
+	avail_top = oy + PM_ROWS * PM_TILE + (hi ? 36 : 42);
+	dpad_h = 2 * bh + vgap;
+	if (hi && H - 64 - avail_top > dpad_h)
+		pad_y = avail_top + (H - 64 - avail_top - dpad_h) / 2;
+	else
+		pad_y = avail_top;
 
 	btn_dpad[PM_UP].x = cx - bw / 2;
 	btn_dpad[PM_UP].y = pad_y;
@@ -605,17 +639,17 @@ static void layout_pacman(void)
 	btn_dpad[PM_UP].h = bh;
 
 	btn_dpad[PM_DOWN].x = cx - bw / 2;
-	btn_dpad[PM_DOWN].y = pad_y + bh + 18;
+	btn_dpad[PM_DOWN].y = pad_y + bh + vgap;
 	btn_dpad[PM_DOWN].w = bw;
 	btn_dpad[PM_DOWN].h = bh;
 
-	btn_dpad[PM_LEFT].x = cx - bw / 2 - bw - 22;
-	btn_dpad[PM_LEFT].y = pad_y + bh / 2 + 8;
+	btn_dpad[PM_LEFT].x = cx - bw / 2 - bw - hgap;
+	btn_dpad[PM_LEFT].y = pad_y + (dpad_h - bh) / 2;
 	btn_dpad[PM_LEFT].w = bw;
 	btn_dpad[PM_LEFT].h = bh;
 
-	btn_dpad[PM_RIGHT].x = cx + bw / 2 + 22;
-	btn_dpad[PM_RIGHT].y = pad_y + bh / 2 + 8;
+	btn_dpad[PM_RIGHT].x = cx + bw / 2 + hgap;
+	btn_dpad[PM_RIGHT].y = pad_y + (dpad_h - bh) / 2;
 	btn_dpad[PM_RIGHT].w = bw;
 	btn_dpad[PM_RIGHT].h = bh;
 }

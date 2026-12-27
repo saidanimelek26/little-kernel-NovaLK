@@ -18,15 +18,6 @@ OBJS += \
 	$(LOCAL_DIR)/nova_apps_util.o \
 	$(LOCAL_DIR)/novaos.o
 
-ifeq ($(PLATFORM),mt6765)
-OBJS += \
-	$(LOCAL_DIR)/consys.o \
-	$(LOCAL_DIR)/consys_fw.o
-else
-OBJS += \
-	$(LOCAL_DIR)/consys_stub.o
-endif
-
 ifeq ($(strip $(SAMSUNG_ODIN_SUPPORT)),yes)
 OBJS += $(LOCAL_DIR)/odin_ui.o
 endif

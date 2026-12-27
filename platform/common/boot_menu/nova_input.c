@@ -20,7 +20,7 @@
 #endif
 
 #define SWIPE_THRESHOLD	56
-#define RELEASE_FRAMES	4
+#define RELEASE_FRAMES	2
 #define VIBR_VOSEL_2V8	0x9
 
 static int g_haptic_enabled = 1;
@@ -104,7 +104,11 @@ void nova_haptic_pulse(int ms)
 
 void nova_haptic_tick(void)
 {
+#ifdef TARGET_FLEUR
+	nova_haptic_pulse(10);
+#else
 	nova_haptic_pulse(16);
+#endif
 }
 
 void nova_haptic_confirm(void)

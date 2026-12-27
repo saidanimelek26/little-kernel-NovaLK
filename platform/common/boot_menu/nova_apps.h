@@ -6,7 +6,6 @@ void nova_app_storage(int touch_ok);
 void nova_app_logs(int touch_ok);
 void nova_app_diag(int touch_ok);
 void nova_app_settings(int touch_ok);
-void nova_app_wifi(int touch_ok);
 
 void nova_app_clock(int touch_ok);
 void nova_app_calc(int touch_ok);

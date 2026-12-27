@@ -84,12 +84,12 @@ static const struct dock_item g_dock[4] = {
 	{ ICON_POWER,    0xEF4444, 0xB91C1C, "Power" },
 };
 
-static int g_w, g_h;
+static int g_w, g_h, g_hi;
 static int g_touch_ok;
 static struct nova_rect g_cards[BOOT_MENU_ENTRIES];
 static struct nova_rect g_dock_panel;
 static struct nova_rect g_dock_btn[4];
-static int g_brand_y, g_timer_y, g_hint_y;
+static int g_brand_y, g_timer_y, g_timer_h, g_hint_y;
 
 static void menu_layout(void)
 {
@@ -98,6 +98,53 @@ static void menu_layout(void)
 
 	g_w = gfx_width();
 	g_h = gfx_height();
+	g_hi = gfx_is_fhd();
+
+	if (g_hi) {
+		g_brand_y = NOVA_STATUS_BAR_H + 44;
+
+		cw = g_w - 88;
+		cx = (g_w - cw) / 2;
+		if (BOOT_MENU_ENTRIES >= 4) {
+			ch = 256;
+			gap = 34;
+			cy = g_brand_y + 332;
+		} else {
+			ch = 286;
+			gap = 42;
+			cy = g_brand_y + 360;
+		}
+
+		for (i = 0; i < BOOT_MENU_ENTRIES; i++) {
+			g_cards[i].x = cx;
+			g_cards[i].y = cy + i * (ch + gap);
+			g_cards[i].w = cw;
+			g_cards[i].h = ch;
+		}
+
+		g_timer_y = g_cards[BOOT_MENU_ENTRIES - 1].y + ch + 42;
+		g_timer_h = 120;
+
+		g_dock_panel.w = cw;
+		g_dock_panel.h = 276;
+		g_dock_panel.x = cx;
+		g_dock_panel.y = g_h - 440;
+
+		dw = 156;
+		dh = 156;
+		dgap = (g_dock_panel.w - 4 * dw) / 5;
+		dy = g_dock_panel.y + 32;
+		for (i = 0; i < 4; i++) {
+			dx = g_dock_panel.x + dgap + i * (dw + dgap);
+			g_dock_btn[i].x = dx;
+			g_dock_btn[i].y = dy;
+			g_dock_btn[i].w = dw;
+			g_dock_btn[i].h = dh;
+		}
+
+		g_hint_y = g_dock_panel.y + g_dock_panel.h + 44;
+		return;
+	}
 
 	g_brand_y = NOVA_STATUS_BAR_H + 34;
 
@@ -123,6 +170,7 @@ static void menu_layout(void)
 	}
 
 	g_timer_y = g_cards[BOOT_MENU_ENTRIES - 1].y + ch + (BOOT_MENU_ENTRIES >= 4 ? 26 : 34);
+	g_timer_h = 72;
 
 	g_dock_panel.w = cw;
 	g_dock_panel.h = 176;
@@ -150,7 +198,8 @@ static void menu_power_off(void)
 
 	nova_haptic_stop();
 	gfx_clear_bg();
-	gfx_draw_text_center(g_w / 2, g_h / 2 - 24, 3, gfx_theme()->text, "POWERING OFF...");
+	gfx_draw_text_center(g_w / 2, g_h / 2 - (g_hi ? 36 : 24),
+			     g_hi ? 4 : 3, gfx_theme()->text, "POWERING OFF...");
 	gfx_present_full();
 
 	rtc_bbpu_power_down();
@@ -162,31 +211,99 @@ static void menu_power_off(void)
 	mtk_arch_reset(0);
 }
 
-static void menu_draw_card(int idx, int selected)
+static void menu_draw_card_ex(int idx, int selected, int pressed)
 {
 	const struct nova_theme *t = gfx_theme();
 	const struct nova_rect *r = &g_cards[idx];
-	int compact = (r->h < 156);
-	int isz = compact ? 88 : 98;
-	int ix = r->x + 28;
-	int iy = r->y + (r->h - isz) / 2;
-	int tx = ix + isz + 28;
-	int ty = compact ? r->y + 26 : r->y + 34;
-	int pad = compact ? 28 : 34;
+	u8 alpha = pressed ? 240 : (selected ? 205 : 148);
 
-	gfx_draw_glass_panel(r, 28, selected ? 205 : 148, selected);
-	if (selected)
-		gfx_fill_rrect(r->x + 8, r->y + pad, 6, r->h - 2 * pad, 3, t->accent);
+	if (g_hi) {
+		int isz = 148;
+		int ix = r->x + 40;
+		int iy = r->y + (r->h - isz) / 2;
+		int tx = ix + isz + 40;
+		int ty = r->y + 54;
+		int pad = 42;
 
-	gfx_draw_app_icon(ix, iy, isz, ui_entry[idx].icon,
-			  ui_entry[idx].c_top, ui_entry[idx].c_bot, 0);
+		gfx_draw_glass_panel(r, 38, alpha, selected);
+		if (selected)
+			gfx_fill_rrect(r->x + 12, r->y + pad, 8, r->h - 2 * pad, 4, t->accent);
 
-	gfx_draw_text_shadow(tx, ty, 3, 0xFFFFFF, ui_entry[idx].label);
-	gfx_draw_text(tx, ty + (compact ? 54 : 56), 2, selected ? t->accent : t->text_dim,
-		      ui_entry[idx].desc);
+		gfx_draw_app_icon(ix, iy, isz, ui_entry[idx].icon,
+				  ui_entry[idx].c_top, ui_entry[idx].c_bot, pressed);
 
-	if (selected)
-		gfx_draw_icon(ICON_CHEVRON, r->x + r->w - 34, r->y + r->h / 2, 26, t->accent);
+		gfx_draw_text_shadow(tx, ty, 4, 0xFFFFFF, ui_entry[idx].label);
+		gfx_draw_text(tx, ty + 84, 3, selected ? t->accent : t->text_dim,
+			      ui_entry[idx].desc);
+
+		if (selected)
+			gfx_draw_icon(ICON_CHEVRON, r->x + r->w - 46, r->y + r->h / 2, 38, t->accent);
+		return;
+	}
+
+	{
+		int compact = (r->h < 156);
+		int isz = compact ? 88 : 98;
+		int ix = r->x + 28;
+		int iy = r->y + (r->h - isz) / 2;
+		int tx = ix + isz + 28;
+		int ty = compact ? r->y + 26 : r->y + 34;
+		int pad = compact ? 28 : 34;
+
+		gfx_draw_glass_panel(r, 28, alpha, selected);
+		if (selected)
+			gfx_fill_rrect(r->x + 8, r->y + pad, 6, r->h - 2 * pad, 3, t->accent);
+
+		gfx_draw_app_icon(ix, iy, isz, ui_entry[idx].icon,
+				  ui_entry[idx].c_top, ui_entry[idx].c_bot, pressed);
+
+		gfx_draw_text_shadow(tx, ty, 3, 0xFFFFFF, ui_entry[idx].label);
+		gfx_draw_text(tx, ty + (compact ? 54 : 56), 2, selected ? t->accent : t->text_dim,
+			      ui_entry[idx].desc);
+
+		if (selected)
+			gfx_draw_icon(ICON_CHEVRON, r->x + r->w - 34, r->y + r->h / 2, 26, t->accent);
+	}
+}
+
+static void menu_draw_card(int idx, int selected)
+{
+	menu_draw_card_ex(idx, selected, 0);
+}
+
+static void menu_redraw_card(int idx, int selected, int pressed)
+{
+	const struct nova_rect *r = &g_cards[idx];
+
+	gfx_draw_wallpaper_region(r->y - 2, r->y + r->h + 14);
+	menu_draw_card_ex(idx, selected, pressed);
+}
+
+static void menu_draw_timer(int timeout_rem_ms, int timeout_tot_ms)
+{
+	const struct nova_theme *t = gfx_theme();
+	char tb[48];
+	int pct, sec;
+	struct nova_rect tr = { g_cards[0].x, g_timer_y, g_cards[0].w, g_timer_h };
+
+	if (timeout_tot_ms <= 0 || timeout_rem_ms <= 0)
+		return;
+
+	pct = (timeout_rem_ms * 100) / timeout_tot_ms;
+	sec = (timeout_rem_ms + 999) / 1000;
+
+	gfx_draw_glass_panel(&tr, g_hi ? 30 : 20, 145, 0);
+	snprintf(tb, sizeof(tb), "Auto-booting System in %ds", sec);
+	gfx_draw_text_center(g_w / 2, tr.y + (g_hi ? 20 : 12), g_hi ? 3 : 2, 0xFFFFFF, tb);
+	gfx_draw_progress(tr.x + (g_hi ? 40 : 28), tr.y + (g_hi ? 82 : 50),
+			  tr.w - (g_hi ? 80 : 56), g_hi ? 16 : 10, pct,
+			  t->border, t->accent);
+}
+
+static void menu_redraw_timer(int timeout_rem_ms, int timeout_tot_ms)
+{
+	gfx_draw_wallpaper_region(g_timer_y - 2, g_timer_y + g_timer_h + 14);
+	menu_draw_timer(timeout_rem_ms, timeout_tot_ms);
 }
 
 static void menu_draw_dock(int power_armed)
@@ -194,7 +311,7 @@ static void menu_draw_dock(int power_armed)
 	const struct nova_theme *t = gfx_theme();
 	int i;
 
-	gfx_draw_glass_panel(&g_dock_panel, 38, 138, 0);
+	gfx_draw_glass_panel(&g_dock_panel, g_hi ? 48 : 38, 138, 0);
 
 	for (i = 0; i < 4; i++) {
 		const struct nova_rect *b = &g_dock_btn[i];
@@ -204,59 +321,72 @@ static void menu_draw_dock(int power_armed)
 		gfx_draw_app_icon(b->x, b->y, b->w, g_dock[i].icon,
 				  g_dock[i].c_top, g_dock[i].c_bot,
 				  (i == 3 && power_armed));
-		gfx_draw_text_center(b->x + b->w / 2, b->y + b->h + 10, 2, fg, lbl);
+		gfx_draw_text_center(b->x + b->w / 2,
+				     b->y + b->h + (g_hi ? 18 : 10),
+				     g_hi ? 3 : 2, fg, lbl);
 	}
+}
+
+static void menu_redraw_dock(int power_armed)
+{
+	if (!g_touch_ok)
+		return;
+	gfx_draw_wallpaper_region(g_dock_panel.y - 2, g_dock_panel.y + g_dock_panel.h + 14);
+	menu_draw_dock(power_armed);
 }
 
 static void menu_draw_all(int select, int power_armed, int timeout_rem_ms, int timeout_tot_ms,
 			  int show_diag)
 {
 	const struct nova_theme *t = gfx_theme();
+	int brand_sc = g_hi ? 7 : 5;
+	int pill_sc = g_hi ? 3 : 2;
+	int cred_sc = g_hi ? 3 : 2;
+	int pill_w, pill_h, pill_y, cred_y, bar_w, bar_y;
 	int nova_w, lk_w, x, i;
 	int pw, nw, cx;
 
 	gfx_draw_wallpaper();
 	gfx_draw_status_bar("BOOTLOADER", g_touch_ok);
 
-	nova_w = gfx_text_width(5, "Nova");
-	lk_w = gfx_text_width(5, "LK");
+	nova_w = gfx_text_width(brand_sc, "Nova");
+	lk_w = gfx_text_width(brand_sc, "LK");
 	x = (g_w - (nova_w + lk_w)) / 2;
-	gfx_draw_text_shadow(x, g_brand_y, 5, t->accent, "Nova");
-	gfx_draw_text_shadow(x + nova_w, g_brand_y, 5, 0xFFFFFF, "LK");
+	gfx_draw_text_shadow(x, g_brand_y, brand_sc, t->accent, "Nova");
+	gfx_draw_text_shadow(x + nova_w, g_brand_y, brand_sc, 0xFFFFFF, "LK");
 
-	gfx_draw_pill((g_w - 380) / 2, g_brand_y + 92, 380, 42,
-		      0x142038, 0xE2ECFF, NOVALK_DEVICE_BANNER, 2);
+	pill_w = gfx_text_width(pill_sc, NOVALK_DEVICE_BANNER) + (g_hi ? 84 : 56);
+	if (!g_hi && pill_w < 380)
+		pill_w = 380;
+	if (pill_w > g_w - (g_hi ? 88 : 64))
+		pill_w = g_w - (g_hi ? 88 : 64);
+	pill_h = g_hi ? 64 : 42;
+	pill_y = g_brand_y + (g_hi ? 132 : 92);
+	gfx_draw_pill((g_w - pill_w) / 2, pill_y, pill_w, pill_h,
+		      0x142038, 0xE2ECFF, NOVALK_DEVICE_BANNER, pill_sc);
 
-	pw = gfx_text_width(2, NOVALK_CREDIT_PREFIX);
-	nw = gfx_text_width(2, NOVALK_CREDIT_NAME);
+	pw = gfx_text_width(cred_sc, NOVALK_CREDIT_PREFIX);
+	nw = gfx_text_width(cred_sc, NOVALK_CREDIT_NAME);
 	cx = (g_w - (pw + nw)) / 2;
-	gfx_draw_text(cx, g_brand_y + 148, 2, t->text_dim, NOVALK_CREDIT_PREFIX);
-	gfx_draw_text(cx + pw, g_brand_y + 148, 2, t->accent, NOVALK_CREDIT_NAME);
+	cred_y = g_brand_y + (g_hi ? 216 : 148);
+	gfx_draw_text(cx, cred_y, cred_sc, t->text_dim, NOVALK_CREDIT_PREFIX);
+	gfx_draw_text(cx + pw, cred_y, cred_sc, t->accent, NOVALK_CREDIT_NAME);
 
-	gfx_fill_hgrad((g_w - 160) / 2, g_brand_y + 194, 160, 4, t->accent, 0x8B5CF6);
+	bar_w = g_hi ? 240 : 160;
+	bar_y = g_brand_y + (g_hi ? 286 : 194);
+	gfx_fill_hgrad((g_w - bar_w) / 2, bar_y, bar_w, g_hi ? 5 : 4, t->accent, 0x8B5CF6);
 
 	for (i = 0; i < BOOT_MENU_ENTRIES; i++)
 		menu_draw_card(i, i == select);
 
-	if (timeout_tot_ms > 0 && timeout_rem_ms > 0) {
-		char tb[48];
-		int pct = (timeout_rem_ms * 100) / timeout_tot_ms;
-		int sec = (timeout_rem_ms + 999) / 1000;
-		struct nova_rect tr = { g_cards[0].x, g_timer_y, g_cards[0].w, 72 };
-
-		gfx_draw_glass_panel(&tr, 20, 145, 0);
-		snprintf(tb, sizeof(tb), "Auto-booting System in %ds", sec);
-		gfx_draw_text_center(g_w / 2, tr.y + 12, 2, 0xFFFFFF, tb);
-		gfx_draw_progress(tr.x + 28, tr.y + 50, tr.w - 56, 10, pct,
-				  t->border, t->accent);
-	}
+	menu_draw_timer(timeout_rem_ms, timeout_tot_ms);
 
 	if (g_touch_ok) {
 		menu_draw_dock(power_armed);
-		gfx_draw_text_center(g_w / 2, g_hint_y, 2, t->text_dim,
+		gfx_draw_text_center(g_w / 2, g_hint_y, g_hi ? 3 : 2, t->text_dim,
 				     "Tap card twice or use VOL / POWER");
 	} else {
-		gfx_draw_text_center(g_w / 2, g_hint_y, 2, t->text_dim,
+		gfx_draw_text_center(g_w / 2, g_hint_y, g_hi ? 3 : 2, t->text_dim,
 				     "VOL+/- move    POWER confirm");
 	}
 
@@ -265,7 +395,8 @@ static void menu_draw_all(int select, int power_armed, int timeout_rem_ms, int t
 		char dl[104];
 
 		tpd_diag_line(0, dl, sizeof(dl));
-		gfx_draw_text_center(g_w / 2, g_hint_y + 38, 1, t->accent, dl);
+		gfx_draw_text_center(g_w / 2, g_hint_y + (g_hi ? 56 : 38),
+				     g_hi ? 2 : 1, t->accent, dl);
 	}
 #else
 	(void)show_diag;
@@ -339,24 +470,24 @@ void boot_menu_select(void)
 
 	while (1) {
 		int ev = nova_input_poll(&in, &x, &y, &touching);
-		int redraw = 0;
+		int prev_select = select;
+		int prev_power = power_armed;
+		int timer_cleared = 0;
 
 		if (ev & (NEV_TAP | NEV_VOLUP | NEV_VOLDN | NEV_PWR)) {
 			if (timeout_active) {
 				timeout_active = 0;
-				redraw = 1;
+				timer_cleared = 1;
 			}
 		}
 
 		if (ev & NEV_VOLUP) {
 			select = (select + BOOT_MENU_ENTRIES - 1) % BOOT_MENU_ENTRIES;
 			nova_haptic_tick();
-			redraw = 1;
 		}
 		if (ev & NEV_VOLDN) {
 			select = (select + 1) % BOOT_MENU_ENTRIES;
 			nova_haptic_tick();
-			redraw = 1;
 		}
 		if (ev & NEV_PWR) {
 			nova_haptic_confirm();
@@ -369,7 +500,7 @@ void boot_menu_select(void)
 			if (g_touch_ok) {
 				for (i = 0; i < 4; i++) {
 					struct nova_rect hitr = g_dock_btn[i];
-					hitr.h += 42;
+					hitr.h += g_hi ? 68 : 42;
 					if (!nova_inside(&hitr, x, y))
 						continue;
 
@@ -382,7 +513,6 @@ void boot_menu_select(void)
 							nova_haptic_tick();
 							power_armed = 1;
 							power_armed_at = get_timer(0);
-							redraw = 1;
 						}
 						break;
 					}
@@ -411,6 +541,9 @@ void boot_menu_select(void)
 					menu_draw_all(select, 0, 0, 0, prefs.touch_diag);
 					gfx_transition_slide(-1);
 					last_tick = get_timer(0);
+					prev_select = select;
+					prev_power = 0;
+					timer_cleared = 0;
 					break;
 				}
 			}
@@ -423,23 +556,34 @@ void boot_menu_select(void)
 
 					if (i == select) {
 						nova_haptic_confirm();
-						gfx_draw_glass_panel(&g_cards[i], 28, 240, 1);
+						menu_redraw_card(i, 1, 1);
 						gfx_present();
-						mdelay(60);
+						mdelay(50);
 						goto confirm_boot;
 					}
 					select = i;
 					nova_haptic_tick();
-					redraw = 1;
 					break;
 				}
 			}
 		}
 
-		if (power_armed && get_timer(power_armed_at) >= 3500) {
+		if (power_armed && get_timer(power_armed_at) >= 3500)
 			power_armed = 0;
-			redraw = 1;
+
+		if (timer_cleared)
+			menu_redraw_timer(0, 0);
+
+		if (select != prev_select) {
+			menu_redraw_card(prev_select, 0, 0);
+			menu_redraw_card(select, 1, 0);
 		}
+
+		if (power_armed != prev_power)
+			menu_redraw_dock(power_armed);
+
+		if (timer_cleared || select != prev_select || power_armed != prev_power)
+			gfx_present();
 
 		if (timeout_active) {
 			ulong elapsed = get_timer(timeout_start);
@@ -450,11 +594,9 @@ void boot_menu_select(void)
 			}
 			if (get_timer(last_tick) >= 120) {
 				last_tick = get_timer(0);
-				menu_draw_all(select, power_armed,
-					      timeout_tot_ms - (int)elapsed,
-					      timeout_tot_ms, prefs.touch_diag);
+				menu_redraw_timer(timeout_tot_ms - (int)elapsed,
+						  timeout_tot_ms);
 				gfx_present();
-				continue;
 			}
 		} else if (get_timer(last_tick) >= 1000) {
 			last_tick = get_timer(0);
@@ -462,12 +604,7 @@ void boot_menu_select(void)
 			gfx_present();
 		}
 
-		if (redraw) {
-			menu_draw_all(select, power_armed, 0, 0, prefs.touch_diag);
-			gfx_present();
-		}
-
-		mdelay(8);
+		mdelay(5);
 	}
 
 confirm_boot:

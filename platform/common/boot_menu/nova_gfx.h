@@ -41,7 +41,6 @@ enum nova_icon {
 	ICON_CLOCK,
 	ICON_CALC,
 	ICON_PAINT,
-	ICON_WIFI,
 	ICON_SNAKE,
 	ICON_PACMAN,
 	ICON_2048,
@@ -55,12 +54,14 @@ enum nova_icon {
 	ICON_CHEVRON
 };
 
-#define NOVA_STATUS_BAR_H	64
+#define NOVA_STATUS_BAR_H	(gfx_status_bar_h())
 
 int  gfx_init(int use_backbuffer);
 void gfx_shutdown(void);
 int  gfx_width(void);
 int  gfx_height(void);
+int  gfx_is_fhd(void);
+int  gfx_status_bar_h(void);
 
 const struct nova_theme *gfx_theme(void);
 const struct nova_theme *gfx_theme_by_id(int id);
@@ -84,6 +85,7 @@ void gfx_fill_vgrad(int x, int y, int w, int h, u32 c_top, u32 c_bot);
 void gfx_fill_hgrad(int x, int y, int w, int h, u32 c_left, u32 c_right);
 void gfx_clear_bg(void);
 void gfx_draw_wallpaper(void);
+void gfx_draw_wallpaper_region(int y0, int y1);
 void gfx_draw_glass_panel(const struct nova_rect *r, int radius, u8 fill_alpha, int highlighted);
 void gfx_draw_app_icon(int x, int y, int sz, int icon, u32 c_top, u32 c_bot, int pressed);
 

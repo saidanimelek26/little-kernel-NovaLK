@@ -18,21 +18,29 @@ extern kal_bool pmic_chrdet_status(void);
 static void util_frame_bg(const char *title, struct nova_rect *back_btn, int touch_ok)
 {
 	const struct nova_theme *t = gfx_theme();
-	int hy = NOVA_STATUS_BAR_H + 14;
+	int hi = gfx_is_fhd();
+	int hy = NOVA_STATUS_BAR_H + (hi ? 22 : 14);
 
 	gfx_draw_wallpaper();
 	gfx_draw_status_bar(NULL, touch_ok);
 
-	back_btn->x = 22;
+	back_btn->x = hi ? 36 : 22;
 	back_btn->y = hy;
-	back_btn->w = 136;
-	back_btn->h = 56;
-	gfx_draw_glass_panel(back_btn, 18, 175, 0);
-	gfx_draw_icon(ICON_BACK, back_btn->x + 28, back_btn->y + back_btn->h / 2, 22, t->accent);
-	gfx_draw_text(back_btn->x + 48, back_btn->y + 12, 2, 0xFFFFFF, "BACK");
+	back_btn->w = hi ? 196 : 136;
+	back_btn->h = hi ? 76 : 56;
+	gfx_draw_glass_panel(back_btn, hi ? 24 : 18, 175, 0);
+	gfx_draw_icon(ICON_BACK, back_btn->x + (hi ? 40 : 28),
+		      back_btn->y + back_btn->h / 2, hi ? 30 : 22, t->accent);
+	gfx_draw_text(back_btn->x + (hi ? 68 : 48),
+		      back_btn->y + (back_btn->h - (hi ? 48 : 32)) / 2,
+		      hi ? 3 : 2, 0xFFFFFF, "BACK");
 
-	gfx_draw_text_shadow(gfx_width() / 2 - gfx_text_width(3, title) / 2 + 44,
-			     hy + 5, 3, 0xFFFFFF, title);
+	if (hi)
+		gfx_draw_text_shadow(gfx_width() / 2 - gfx_text_width(4, title) / 2,
+				     hy + 6, 4, 0xFFFFFF, title);
+	else
+		gfx_draw_text_shadow(gfx_width() / 2 - gfx_text_width(3, title) / 2 + 44,
+				     hy + 5, 3, 0xFFFFFF, title);
 }
 
 static int util_back(int ev, int x, int y, const struct nova_rect *back_btn)
@@ -49,36 +57,37 @@ static int util_back(int ev, int x, int y, const struct nova_rect *back_btn)
 static void draw_analog_dial(int cx, int cy, int rad, int h, int m, int s)
 {
 	const struct nova_theme *t = gfx_theme();
+	int hi = gfx_is_fhd();
 	int i, hx, hy, mx, my, sx, sy, hidx;
 
-	gfx_fill_circle(cx, cy, rad + 4, 0x0B1528);
-	gfx_draw_circle(cx, cy, rad + 4, 3, t->border_hi);
+	gfx_fill_circle(cx, cy, rad + (hi ? 6 : 4), 0x0B1528);
+	gfx_draw_circle(cx, cy, rad + (hi ? 6 : 4), hi ? 4 : 3, t->border_hi);
 
 	for (i = 0; i < 60; i += 5) {
-		int x0 = cx + (gfx_sin60(i) * (rad - 18)) / 1024;
-		int y0 = cy - (gfx_cos60(i) * (rad - 18)) / 1024;
-		int x1 = cx + (gfx_sin60(i) * (rad - 5)) / 1024;
-		int y1 = cy - (gfx_cos60(i) * (rad - 5)) / 1024;
+		int x0 = cx + (gfx_sin60(i) * (rad - (hi ? 26 : 18))) / 1024;
+		int y0 = cy - (gfx_cos60(i) * (rad - (hi ? 26 : 18))) / 1024;
+		int x1 = cx + (gfx_sin60(i) * (rad - (hi ? 7 : 5))) / 1024;
+		int y1 = cy - (gfx_cos60(i) * (rad - (hi ? 7 : 5))) / 1024;
 
-		gfx_draw_line(x0, y0, x1, y1, (i % 15 == 0) ? 4 : 2,
+		gfx_draw_line(x0, y0, x1, y1, (i % 15 == 0) ? (hi ? 6 : 4) : (hi ? 3 : 2),
 			      (i % 15 == 0) ? t->accent : t->text_dim);
 	}
 
 	hidx = ((h % 12) * 5 + m / 12) % 60;
 	hx = cx + (gfx_sin60(hidx) * ((rad * 52) / 100)) / 1024;
 	hy = cy - (gfx_cos60(hidx) * ((rad * 52) / 100)) / 1024;
-	gfx_draw_line(cx, cy, hx, hy, 6, 0xFFFFFF);
+	gfx_draw_line(cx, cy, hx, hy, hi ? 9 : 6, 0xFFFFFF);
 
 	mx = cx + (gfx_sin60(m) * ((rad * 74) / 100)) / 1024;
 	my = cy - (gfx_cos60(m) * ((rad * 74) / 100)) / 1024;
-	gfx_draw_line(cx, cy, mx, my, 4, t->accent);
+	gfx_draw_line(cx, cy, mx, my, hi ? 6 : 4, t->accent);
 
 	sx = cx + (gfx_sin60(s) * ((rad * 84) / 100)) / 1024;
 	sy = cy - (gfx_cos60(s) * ((rad * 84) / 100)) / 1024;
-	gfx_draw_line(cx, cy, sx, sy, 2, 0xFF5470);
+	gfx_draw_line(cx, cy, sx, sy, hi ? 3 : 2, 0xFF5470);
 
-	gfx_fill_circle(cx, cy, 8, 0xFF5470);
-	gfx_fill_circle(cx, cy, 4, 0xFFFFFF);
+	gfx_fill_circle(cx, cy, hi ? 12 : 8, 0xFF5470);
+	gfx_fill_circle(cx, cy, hi ? 6 : 4, 0xFFFFFF);
 }
 
 void nova_app_clock(int touch_ok)
@@ -86,21 +95,27 @@ void nova_app_clock(int touch_ok)
 	struct nova_input in;
 	struct nova_rect back_btn, clk_card, sw_card, btn_run, btn_lap, btn_rst;
 	int W = gfx_width();
+	int hi = gfx_is_fhd();
+	int mx = hi ? 40 : 24;
+	int sc = hi ? 3 : 2;
 	int running = 0, first = 1;
 	ulong t_start = 0, acc_ms = 0, last_draw = 0;
 	ulong laps[4];
 	int lap_n = 0;
 	int x = 0, y = 0, touching;
 
-	clk_card.x = 24; clk_card.y = 160; clk_card.w = W - 48; clk_card.h = 460;
-	sw_card.x = 24; sw_card.y = 644; sw_card.w = W - 48; sw_card.h = 640;
+	clk_card.x = mx; clk_card.y = hi ? 228 : 160;
+	clk_card.w = W - 2 * mx; clk_card.h = hi ? 620 : 460;
 
-	btn_run.w = 196; btn_lap.w = 196; btn_rst.w = 196;
-	btn_run.h = btn_lap.h = btn_rst.h = 84;
-	btn_run.y = btn_lap.y = btn_rst.y = sw_card.y + 186;
-	btn_run.x = sw_card.x + 24;
-	btn_lap.x = W / 2 - 98;
-	btn_rst.x = sw_card.x + sw_card.w - 24 - 196;
+	sw_card.x = mx; sw_card.y = clk_card.y + clk_card.h + (hi ? 36 : 24);
+	sw_card.w = W - 2 * mx; sw_card.h = hi ? 960 : 640;
+
+	btn_run.w = btn_lap.w = btn_rst.w = hi ? 286 : 196;
+	btn_run.h = btn_lap.h = btn_rst.h = hi ? 116 : 84;
+	btn_run.y = btn_lap.y = btn_rst.y = sw_card.y + (hi ? 270 : 186);
+	btn_run.x = sw_card.x + (hi ? 36 : 24);
+	btn_lap.x = W / 2 - btn_lap.w / 2;
+	btn_rst.x = sw_card.x + sw_card.w - (hi ? 36 : 24) - btn_rst.w;
 
 	nova_input_init(&in, touch_ok);
 
@@ -161,45 +176,52 @@ void nova_app_clock(int touch_ok)
 			memset(&tm, 0, sizeof(tm));
 			rtc_get_time(&tm);
 
-			gfx_draw_glass_panel(&clk_card, 28, 182, 0);
-			draw_analog_dial(clk_card.x + 170, clk_card.y + 230, 134,
+			gfx_draw_glass_panel(&clk_card, hi ? 38 : 28, 182, 0);
+			draw_analog_dial(clk_card.x + (hi ? 244 : 170),
+					 clk_card.y + (hi ? 310 : 230),
+					 hi ? 192 : 134,
 					 (int)tm.tm_hour, (int)tm.tm_min, (int)tm.tm_sec);
 
 			snprintf(line, sizeof(line), "%02u:%02u:%02u",
 				 (unsigned)tm.tm_hour, (unsigned)tm.tm_min, (unsigned)tm.tm_sec);
-			gfx_draw_text_shadow(clk_card.x + 332, clk_card.y + 126, 3, 0xFFFFFF, line);
+			gfx_draw_text_shadow(clk_card.x + (hi ? 488 : 332),
+					     clk_card.y + (hi ? 186 : 126),
+					     hi ? 4 : 3, 0xFFFFFF, line);
 
 			snprintf(line, sizeof(line), "%04u-%02u-%02u",
 				 (unsigned)tm.tm_year, (unsigned)tm.tm_mon, (unsigned)tm.tm_mday);
-			gfx_draw_text(clk_card.x + 332, clk_card.y + 198, 2, t->accent, line);
+			gfx_draw_text(clk_card.x + (hi ? 488 : 332),
+				      clk_card.y + (hi ? 286 : 198), sc, t->accent, line);
 
 			nova_fmt_hms(up, sizeof(up), nova_uptime_s());
 			snprintf(line, sizeof(line), "UP %s", up);
-			gfx_draw_text(clk_card.x + 332, clk_card.y + 252, 2, t->text_dim, line);
+			gfx_draw_text(clk_card.x + (hi ? 488 : 332),
+				      clk_card.y + (hi ? 366 : 252), sc, t->text_dim, line);
 
-			gfx_draw_glass_panel(&sw_card, 28, 182, 0);
-			gfx_draw_text_center(W / 2, sw_card.y + 24, 2, t->accent, "STOPWATCH");
+			gfx_draw_glass_panel(&sw_card, hi ? 38 : 28, 182, 0);
+			gfx_draw_text_center(W / 2, sw_card.y + (hi ? 34 : 24), sc, t->accent, "STOPWATCH");
 
 			snprintf(line, sizeof(line), "%02u:%02u.%u",
 				 (unsigned)(ms / 60000u),
 				 (unsigned)((ms / 1000u) % 60u),
 				 (unsigned)((ms / 100u) % 10u));
-			gfx_draw_text_shadow(W / 2 - gfx_text_width(5, line) / 2,
-					     sw_card.y + 74, 5, 0xFFFFFF, line);
+			gfx_draw_text_shadow(W / 2 - gfx_text_width(hi ? 7 : 5, line) / 2,
+					     sw_card.y + (hi ? 112 : 74),
+					     hi ? 7 : 5, 0xFFFFFF, line);
 
-			gfx_draw_button(&btn_run, running ? "STOP" : "START", 2, 0, !running, 0);
-			gfx_draw_button(&btn_lap, "LAP", 2, 0, 0, ms == 0);
-			gfx_draw_button(&btn_rst, "RESET", 2, 0, 0, 0);
+			gfx_draw_button(&btn_run, running ? "STOP" : "START", sc, 0, !running, 0);
+			gfx_draw_button(&btn_lap, "LAP", sc, 0, 0, ms == 0);
+			gfx_draw_button(&btn_rst, "RESET", sc, 0, 0, 0);
 
 			for (i = 0; i < lap_n; i++) {
-				int ly = sw_card.y + 306 + i * 56;
+				int ly = sw_card.y + (hi ? 448 : 306) + i * (hi ? 88 : 56);
 				snprintf(line, sizeof(line), "LAP %d", i + 1);
-				gfx_draw_text(sw_card.x + 36, ly, 2, t->text_dim, line);
+				gfx_draw_text(sw_card.x + (hi ? 48 : 36), ly, sc, t->text_dim, line);
 				snprintf(line, sizeof(line), "%02u:%02u.%u",
 					 (unsigned)(laps[i] / 60000u),
 					 (unsigned)((laps[i] / 1000u) % 60u),
 					 (unsigned)((laps[i] / 100u) % 10u));
-				gfx_draw_text_right(sw_card.x + sw_card.w - 36, ly, 2,
+				gfx_draw_text_right(sw_card.x + sw_card.w - (hi ? 48 : 36), ly, sc,
 						    t->accent, line);
 			}
 
@@ -315,7 +337,9 @@ static int calc_apply(s64 a, char op, s64 b, s64 *out)
 static void draw_calc_key(const struct nova_rect *r, const struct calc_key *k, int pressed)
 {
 	u32 top, bot, fg = 0xFFFFFF;
-	int sc = (int)strlen(k->label) > 1 ? 2 : 4;
+	int hi = gfx_is_fhd();
+	int sc = (int)strlen(k->label) > 1 ? (hi ? 3 : 2) : (hi ? 5 : 4);
+	int rad = hi ? 38 : 28;
 
 	if (pressed) {
 		top = 0xFFFFFF;
@@ -337,8 +361,8 @@ static void draw_calc_key(const struct nova_rect *r, const struct calc_key *k, i
 		bot = 0x121B2D;
 	}
 
-	gfx_fill_rrect_vgrad(r->x, r->y, r->w, r->h, 28, top, bot);
-	gfx_stroke_rrect(r->x, r->y, r->w, r->h, 28, 1,
+	gfx_fill_rrect_vgrad(r->x, r->y, r->w, r->h, rad, top, bot);
+	gfx_stroke_rrect(r->x, r->y, r->w, r->h, rad, 1,
 			 k->kind == 3 ? 0xFDBA74 : 0x475569);
 	gfx_draw_text_center(r->x + r->w / 2, r->y + (r->h - 16 * sc) / 2, sc, fg, k->label);
 }
@@ -348,19 +372,23 @@ void nova_app_calc(int touch_ok)
 	struct nova_input in;
 	struct nova_rect back_btn, disp, keyr[CALC_NKEYS];
 	int W = gfx_width();
+	int hi = gfx_is_fhd();
 	char entry[20], hist[36], shown[24];
 	s64 acc = 0;
 	char op = 0;
 	int fresh = 1, error = 0, first = 1;
-	int cw = 152, ch = 132, gap = 16;
+	int cw = hi ? 228 : 152;
+	int ch = hi ? 204 : 132;
+	int gap = hi ? 24 : 16;
 	int gx = (W - (4 * cw + 3 * gap)) / 2;
-	int gy = 434;
+	int gy = hi ? 640 : 434;
 	int x = 0, y = 0, touching, i;
 
 	strcpy(entry, "0");
 	hist[0] = '\0';
 
-	disp.x = gx; disp.y = 160; disp.w = 4 * cw + 3 * gap; disp.h = 248;
+	disp.x = gx; disp.y = hi ? 228 : 160;
+	disp.w = 4 * cw + 3 * gap; disp.h = hi ? 372 : 248;
 	for (i = 0; i < CALC_NKEYS; i++) {
 		keyr[i].x = gx + g_calc_keys[i].col * (cw + gap);
 		keyr[i].y = gy + g_calc_keys[i].row * (ch + gap);
@@ -371,20 +399,22 @@ void nova_app_calc(int touch_ok)
 	nova_input_init(&in, touch_ok);
 
 	for (;;) {
-		int sc = 6;
+		int sc = hi ? 8 : 6;
 
 		util_frame_bg("CALCULATOR", &back_btn, touch_ok);
-		gfx_draw_glass_panel(&disp, 30, 195, 0);
+		gfx_draw_glass_panel(&disp, hi ? 42 : 30, 195, 0);
 
 		if (hist[0])
-			gfx_draw_text_right(disp.x + disp.w - 28, disp.y + 34, 2,
+			gfx_draw_text_right(disp.x + disp.w - (hi ? 40 : 28),
+					    disp.y + (hi ? 48 : 34), hi ? 3 : 2,
 					    gfx_theme()->accent, hist);
 		snprintf(shown, sizeof(shown), "%s", error ? "ERROR" : entry);
 		if ((int)strlen(shown) > 10)
-			sc = 4;
+			sc = hi ? 6 : 4;
 		else if ((int)strlen(shown) > 8)
-			sc = 5;
-		gfx_draw_text_right(disp.x + disp.w - 28, disp.y + 114, sc,
+			sc = hi ? 7 : 5;
+		gfx_draw_text_right(disp.x + disp.w - (hi ? 40 : 28),
+				    disp.y + (hi ? 172 : 114), sc,
 				    error ? gfx_theme()->danger : 0xFFFFFF, shown);
 
 		for (i = 0; i < CALC_NKEYS; i++)
@@ -514,54 +544,70 @@ void nova_app_paint(int touch_ok)
 		0x38BDF8, 0xFFFFFF, 0xF43F5E, 0x22C55E,
 		0xFACC15, 0xA855F7, 0xFB923C, 0x0F172A
 	};
-	static const int brush_r[3] = { 4, 9, 16 };
+	static const int brush_r_hd[3] = { 4, 9, 16 };
+	static const int brush_r_fhd[3] = { 6, 14, 24 };
 	static const char *const brush_lbl[3] = { "S", "M", "L" };
 	struct nova_input in;
 	struct nova_rect back_btn, canvas, sw[8], sz_btn[3], clr_btn;
 	int W = gfx_width(), H = gfx_height();
+	int hi = gfx_is_fhd();
+	const int *brush_r = hi ? brush_r_fhd : brush_r_hd;
+	int sc = hi ? 3 : 2;
 	int cur = 0, bsize = 1, first = 1;
 	int px = 0, py = 0, have_prev = 0, miss = 0;
 	int x = 0, y = 0, touching, i;
 
-	canvas.x = 20; canvas.y = 158; canvas.w = W - 40; canvas.h = H - 392;
+	canvas.x = hi ? 36 : 20;
+	canvas.y = hi ? 226 : 158;
+	canvas.w = W - 2 * canvas.x;
+	canvas.h = H - (hi ? 570 : 392);
 
 	for (i = 0; i < 8; i++) {
-		int bw = 72;
-		int gap = (W - 48 - 8 * bw) / 7;
-		sw[i].x = 24 + i * (bw + gap);
-		sw[i].y = H - 208;
+		int bw = hi ? 104 : 72;
+		int mx = hi ? 36 : 24;
+		int gap = (W - 2 * mx - 8 * bw) / 7;
+		sw[i].x = mx + i * (bw + gap);
+		sw[i].y = H - (hi ? 304 : 208);
 		sw[i].w = bw;
-		sw[i].h = 72;
+		sw[i].h = bw;
 	}
 
 	for (i = 0; i < 3; i++) {
-		sz_btn[i].x = 24 + i * 102;
-		sz_btn[i].y = H - 110;
-		sz_btn[i].w = 88;
-		sz_btn[i].h = 68;
+		sz_btn[i].x = (hi ? 36 : 24) + i * (hi ? 148 : 102);
+		sz_btn[i].y = H - (hi ? 160 : 110);
+		sz_btn[i].w = hi ? 128 : 88;
+		sz_btn[i].h = hi ? 96 : 68;
 	}
 
-	clr_btn.w = 240; clr_btn.h = 68;
-	clr_btn.x = W - 24 - 240; clr_btn.y = H - 110;
+	clr_btn.w = hi ? 340 : 240;
+	clr_btn.h = hi ? 96 : 68;
+	clr_btn.x = W - (hi ? 36 : 24) - clr_btn.w;
+	clr_btn.y = H - (hi ? 160 : 110);
 
 	util_frame_bg("PAINT STUDIO", &back_btn, touch_ok);
-	gfx_fill_rrect(canvas.x, canvas.y, canvas.w, canvas.h, 24, 0x0F172A);
-	gfx_stroke_rrect(canvas.x, canvas.y, canvas.w, canvas.h, 24, 2, gfx_theme()->border_hi);
+	gfx_fill_rrect(canvas.x, canvas.y, canvas.w, canvas.h, hi ? 34 : 24, 0x0F172A);
+	gfx_stroke_rrect(canvas.x, canvas.y, canvas.w, canvas.h, hi ? 34 : 24, 2,
+			 gfx_theme()->border_hi);
 
 	nova_input_init(&in, touch_ok);
 
 	for (;;) {
 		for (i = 0; i < 8; i++) {
-			gfx_fill_circle(sw[i].x + 36, sw[i].y + 36, 30, pal[i]);
-			gfx_draw_circle(sw[i].x + 36, sw[i].y + 36, 32,
-					i == cur ? 4 : 2,
+			int cx = sw[i].x + sw[i].w / 2;
+			int cy = sw[i].y + sw[i].h / 2;
+			int rr = hi ? 44 : 30;
+
+			gfx_fill_circle(cx, cy, rr, pal[i]);
+			gfx_draw_circle(cx, cy, rr + 2,
+					i == cur ? (hi ? 5 : 4) : 2,
 					i == cur ? 0xFFFFFF : 0x475569);
 			if (i == 7)
-				gfx_draw_text_center(sw[i].x + 36, sw[i].y + 28, 1, 0xFFFFFF, "ER");
+				gfx_draw_text_center(cx, cy - (hi ? 16 : 8), hi ? 2 : 1,
+						     0xFFFFFF, "ER");
 		}
 		for (i = 0; i < 3; i++)
-			gfx_draw_button(&sz_btn[i], brush_lbl[i], 2, 0, i == bsize, 0);
-		gfx_draw_button(&clr_btn, "CLEAR", 2, 0, 0, 0);
+			gfx_draw_button(&sz_btn[i], brush_lbl[i], sc, 0, i == bsize, 0);
+		gfx_draw_button(&clr_btn, "CLEAR", sc, 0, 0, 0);
 
 		if (first) {
 			first = 0;
@@ -596,9 +642,10 @@ void nova_app_paint(int touch_ok)
 				}
 				if (!ui_dirty && nova_inside(&clr_btn, x, y)) {
 					nova_haptic_tick();
-					gfx_fill_rrect(canvas.x, canvas.y, canvas.w, canvas.h, 24, 0x0F172A);
-					gfx_stroke_rrect(canvas.x, canvas.y, canvas.w, canvas.h, 24, 2,
-							 gfx_theme()->border_hi);
+					gfx_fill_rrect(canvas.x, canvas.y, canvas.w, canvas.h,
+						       hi ? 34 : 24, 0x0F172A);
+					gfx_stroke_rrect(canvas.x, canvas.y, canvas.w, canvas.h,
+							 hi ? 34 : 24, 2, gfx_theme()->border_hi);
 					gfx_present();
 					have_prev = 0;
 				}
@@ -750,6 +797,8 @@ void nova_app_2048(int touch_ok)
 	struct nova_rect back_btn, board_r, btn_new, btn_dir[4];
 	int b[4][4];
 	int W = gfx_width(), H = gfx_height();
+	int hi = gfx_is_fhd();
+	int mx = hi ? 40 : 24;
 	int score = 0, best, over = 0, first = 1;
 	int x = 0, y = 0, touching, r, c, i;
 
@@ -757,18 +806,23 @@ void nova_app_2048(int touch_ok)
 	lockstore_get_prefs(&prefs);
 	best = (int)prefs.game2048_best;
 
-	board_r.w = 640; board_r.h = 640;
-	board_r.x = (W - 640) / 2; board_r.y = 320;
+	board_r.w = hi ? 964 : 640;
+	board_r.h = board_r.w;
+	board_r.x = (W - board_r.w) / 2;
+	board_r.y = hi ? 470 : 320;
 
-	btn_new.w = 180; btn_new.h = 62;
-	btn_new.x = W - 24 - 180; btn_new.y = 220;
+	btn_new.w = hi ? 240 : 180;
+	btn_new.h = hi ? 88 : 62;
+	btn_new.x = W - mx - btn_new.w;
+	btn_new.y = hi ? 310 : 220;
 
 	for (i = 0; i < 4; i++) {
-		int bw = (W - 48 - 48) / 4;
-		btn_dir[i].x = 24 + i * (bw + 16);
-		btn_dir[i].y = H - 170;
+		int gap = hi ? 24 : 16;
+		int bw = (W - 2 * mx - 3 * gap) / 4;
+		btn_dir[i].x = mx + i * (bw + gap);
+		btn_dir[i].y = H - (hi ? 248 : 170);
 		btn_dir[i].w = bw;
-		btn_dir[i].h = 100;
+		btn_dir[i].h = hi ? 148 : 100;
 	}
 
 	memset(b, 0, sizeof(b));
@@ -778,59 +832,75 @@ void nova_app_2048(int touch_ok)
 
 	for (;;) {
 		char sb[32];
-		int cell = 140, gap = 16;
+		int cell = hi ? 212 : 140;
+		int gap = hi ? 22 : 16;
+		int bpad = hi ? 25 : 16;
+		int sc = hi ? 3 : 2;
 
 		util_frame_bg("2048", &back_btn, touch_ok);
 
 		snprintf(sb, sizeof(sb), "SCORE %d", score);
-		gfx_draw_pill(24, 220, 220, 62, 0x162238, 0xFFFFFF, sb, 2);
+		gfx_draw_pill(mx, btn_new.y, hi ? 344 : 220, btn_new.h, 0x162238, 0xFFFFFF, sb, sc);
 		snprintf(sb, sizeof(sb), "BEST %d", best);
-		gfx_draw_pill(260, 220, 220, 62, 0x162238, gfx_theme()->accent, sb, 2);
-		gfx_draw_button(&btn_new, "NEW", 2, 0, 1, 0);
+		gfx_draw_pill(mx + (hi ? 368 : 236), btn_new.y, hi ? 344 : 220, btn_new.h,
+			      0x162238, gfx_theme()->accent, sb, sc);
+		gfx_draw_button(&btn_new, "NEW", sc, 0, 1, 0);
 
-		gfx_draw_glass_panel(&board_r, 28, 190, 0);
+		gfx_draw_glass_panel(&board_r, hi ? 38 : 28, 190, 0);
 		for (r = 0; r < 4; r++) {
 			for (c = 0; c < 4; c++) {
-				int tx = board_r.x + 16 + c * (cell + gap);
-				int ty = board_r.y + 16 + r * (cell + gap);
+				int tx = board_r.x + bpad + c * (cell + gap);
+				int ty = board_r.y + bpad + r * (cell + gap);
 				int val = b[r][c];
 
-				gfx_fill_rrect(tx, ty, cell, cell, 18, g2048_tile_color(val));
+				gfx_fill_rrect(tx, ty, cell, cell, hi ? 26 : 18, g2048_tile_color(val));
 				if (val > 0) {
-					int sc = val >= 1000 ? 3 : (val >= 100 ? 4 : 5);
+					int tsc;
+					if (hi)
+						tsc = val >= 1000 ? 4 : (val >= 100 ? 5 : 7);
+					else
+						tsc = val >= 1000 ? 3 : (val >= 100 ? 4 : 5);
 					snprintf(sb, sizeof(sb), "%d", val);
 					gfx_draw_text_center(tx + cell / 2,
-							     ty + (cell - 16 * sc) / 2,
-							     sc, 0xFFFFFF, sb);
+							     ty + (cell - 16 * tsc) / 2,
+							     tsc, 0xFFFFFF, sb);
 				}
 			}
 		}
 
 		if (over) {
-			struct nova_rect ov = { 100, board_r.y + 200, W - 200, 220 };
-			gfx_draw_glass_panel(&ov, 26, 232, 1);
-			gfx_draw_text_center(W / 2, ov.y + 46, 4, gfx_theme()->danger, "NO MOVES");
-			gfx_draw_text_center(W / 2, ov.y + 132, 2, 0xFFFFFF, "Tap NEW to restart");
+			struct nova_rect ov = {
+				hi ? 140 : 100, board_r.y + board_r.h / 2 - (hi ? 160 : 110),
+				W - (hi ? 280 : 200), hi ? 320 : 220
+			};
+			gfx_draw_glass_panel(&ov, hi ? 36 : 26, 232, 1);
+			gfx_draw_text_center(W / 2, ov.y + (hi ? 74 : 46), hi ? 5 : 4,
+					     gfx_theme()->danger, "NO MOVES");
+			gfx_draw_text_center(W / 2, ov.y + (hi ? 196 : 132), sc, 0xFFFFFF,
+					     "Tap NEW to restart");
 		}
 
 		for (i = 0; i < 4; i++) {
 			int cx = btn_dir[i].x + btn_dir[i].w / 2;
 			int cy = btn_dir[i].y + btn_dir[i].h / 2;
-			int s = 18;
+			int s = hi ? 26 : 18;
+			int d1 = hi ? 12 : 8;
+			int d2 = hi ? 14 : 10;
+			int th = hi ? 7 : 5;
 
-			gfx_draw_button(&btn_dir[i], NULL, 2, 0, 0, 0);
+			gfx_draw_button(&btn_dir[i], NULL, sc, 0, 0, 0);
 			if (i == 0) {
-				gfx_draw_line(cx - s, cy + 8, cx, cy - 10, 5, 0xFFFFFF);
-				gfx_draw_line(cx, cy - 10, cx + s, cy + 8, 5, 0xFFFFFF);
+				gfx_draw_line(cx - s, cy + d1, cx, cy - d2, th, 0xFFFFFF);
+				gfx_draw_line(cx, cy - d2, cx + s, cy + d1, th, 0xFFFFFF);
 			} else if (i == 2) {
-				gfx_draw_line(cx - s, cy - 8, cx, cy + 10, 5, 0xFFFFFF);
-				gfx_draw_line(cx, cy + 10, cx + s, cy - 8, 5, 0xFFFFFF);
+				gfx_draw_line(cx - s, cy - d1, cx, cy + d2, th, 0xFFFFFF);
+				gfx_draw_line(cx, cy + d2, cx + s, cy - d1, th, 0xFFFFFF);
 			} else if (i == 3) {
-				gfx_draw_line(cx + 8, cy - s, cx - 10, cy, 5, 0xFFFFFF);
-				gfx_draw_line(cx - 10, cy, cx + 8, cy + s, 5, 0xFFFFFF);
+				gfx_draw_line(cx + d1, cy - s, cx - d2, cy, th, 0xFFFFFF);
+				gfx_draw_line(cx - d2, cy, cx + d1, cy + s, th, 0xFFFFFF);
 			} else {
-				gfx_draw_line(cx - 8, cy - s, cx + 10, cy, 5, 0xFFFFFF);
-				gfx_draw_line(cx + 10, cy, cx - 8, cy + s, 5, 0xFFFFFF);
+				gfx_draw_line(cx - d1, cy - s, cx + d2, cy, th, 0xFFFFFF);
+				gfx_draw_line(cx + d2, cy, cx - d1, cy + s, th, 0xFFFFFF);
 			}
 		}
 
@@ -942,15 +1012,20 @@ int nova_app_power(int touch_ok)
 	struct nova_input in;
 	struct nova_rect back_btn, cards[6];
 	int W = gfx_width();
+	int hi = gfx_is_fhd();
+	int mx = hi ? 44 : 32;
+	int ch = hi ? 256 : 148;
+	int step = hi ? 294 : 172;
+	int y0 = hi ? 316 : 228;
 	int armed = -1, first = 1, i;
 	ulong armed_at = 0;
 	int x = 0, y = 0, touching;
 
 	for (i = 0; i < count; i++) {
-		cards[i].x = 32;
-		cards[i].y = 228 + i * 172;
-		cards[i].w = W - 64;
-		cards[i].h = 148;
+		cards[i].x = mx;
+		cards[i].y = y0 + i * step;
+		cards[i].w = W - 2 * mx;
+		cards[i].h = ch;
 	}
 
 	nova_input_init(&in, touch_ok);
@@ -959,18 +1034,23 @@ int nova_app_power(int touch_ok)
 		const struct nova_theme *t = gfx_theme();
 
 		util_frame_bg("POWER", &back_btn, touch_ok);
-		gfx_draw_text_center(W / 2, 168, 2, t->text_dim, "Tap twice to confirm action");
+		gfx_draw_text_center(W / 2, hi ? 236 : 168, hi ? 3 : 2, t->text_dim,
+				     "Tap twice to confirm action");
 
 		for (i = 0; i < count; i++) {
 			int is_armed = (armed == i);
+			int isz = hi ? 144 : 92;
+			int ix = cards[i].x + (hi ? 38 : 24);
+			int iy = cards[i].y + (cards[i].h - isz) / 2;
+			int tx = ix + isz + (hi ? 38 : 24);
 
-			gfx_draw_glass_panel(&cards[i], 26, is_armed ? 225 : 170, is_armed);
-			gfx_draw_app_icon(cards[i].x + 24, cards[i].y + 28, 92,
+			gfx_draw_glass_panel(&cards[i], hi ? 36 : 26, is_armed ? 225 : 170, is_armed);
+			gfx_draw_app_icon(ix, iy, isz,
 					  items[i].icon, items[i].top, items[i].bot, is_armed);
-			gfx_draw_text_shadow(cards[i].x + 140, cards[i].y + 30, 3,
+			gfx_draw_text_shadow(tx, cards[i].y + (hi ? 52 : 30), hi ? 4 : 3,
 					     is_armed ? t->danger : 0xFFFFFF,
 					     is_armed ? "TAP AGAIN" : items[i].title);
-			gfx_draw_text(cards[i].x + 140, cards[i].y + 88, 2,
+			gfx_draw_text(tx, cards[i].y + (hi ? 142 : 88), hi ? 3 : 2,
 				      is_armed ? 0xFFFFFF : t->text_dim, items[i].sub);
 		}
 
@@ -1012,7 +1092,7 @@ int nova_app_power(int touch_ok)
 					break;
 			}
 
-			mdelay(10);
+			mdelay(8);
 		}
 	}
 }

@@ -9,7 +9,8 @@
 #include "nova_gfx.h"
 #include "nova_input.h"
 
-#define CELL		38
+static int g_cell = 38;
+#define CELL		g_cell
 #define MAX_CELLS	1024
 #define RING_MASK	(MAX_CELLS - 1)
 
@@ -57,24 +58,27 @@ static void save_prefs_best(void)
 
 static void layout_snake(void)
 {
-	int gap = 16;
-	int bw = (W - 48 - 3 * gap) / 4;
-	int bh = 108;
-	int hud_end = NOVA_STATUS_BAR_H + 132;
-	int pad_h = 160;
+	int hi = gfx_is_fhd();
+	int mx = hi ? 36 : 24;
+	int gap = hi ? 24 : 16;
+	int bw = (W - 2 * mx - 3 * gap) / 4;
+	int bh = hi ? 156 : 108;
+	int hud_end = NOVA_STATUS_BAR_H + (hi ? 186 : 132);
+	int pad_h = hi ? 230 : 160;
 	int i;
 
-	cols = (W - 36) / CELL;
-	rows = (H - hud_end - pad_h - 32) / CELL;
+	g_cell = hi ? 54 : 38;
+	cols = (W - (hi ? 52 : 36)) / CELL;
+	rows = (H - hud_end - pad_h - (hi ? 40 : 32)) / CELL;
 	while (cols * rows > MAX_CELLS)
 		rows--;
 
 	ox = (W - cols * CELL) / 2;
-	oy = hud_end + 8;
+	oy = hud_end + (hi ? 12 : 8);
 
 	for (i = 0; i < 4; i++) {
-		btn_dir[i].x = 24 + i * (bw + gap);
-		btn_dir[i].y = H - pad_h + 18;
+		btn_dir[i].x = mx + i * (bw + gap);
+		btn_dir[i].y = H - pad_h + (hi ? 28 : 18);
 		btn_dir[i].w = bw;
 		btn_dir[i].h = bh;
 	}
@@ -134,28 +138,33 @@ static void draw_food(int x, int y)
 static void draw_hud(int touch_ok)
 {
 	const struct nova_theme *t = gfx_theme();
-	struct nova_rect hud = { 18, NOVA_STATUS_BAR_H + 12, W - 36, 108 };
+	int hi = gfx_is_fhd();
+	int sc = hi ? 3 : 2;
+	struct nova_rect hud = {
+		hi ? 28 : 18, NOVA_STATUS_BAR_H + (hi ? 18 : 12),
+		W - (hi ? 56 : 36), hi ? 152 : 108
+	};
 	char line[48];
 
 	gfx_draw_status_bar("SNAKE", touch_ok);
-	gfx_fill_rrect_vgrad(hud.x, hud.y, hud.w, hud.h, 22, t->surface_hi, t->bg_bot);
-	gfx_stroke_rrect(hud.x, hud.y, hud.w, hud.h, 22, 1, 0x5B7399);
+	gfx_fill_rrect_vgrad(hud.x, hud.y, hud.w, hud.h, hi ? 30 : 22, t->surface_hi, t->bg_bot);
+	gfx_stroke_rrect(hud.x, hud.y, hud.w, hud.h, hi ? 30 : 22, 1, 0x5B7399);
 
-	gfx_draw_text(hud.x + 22, hud.y + 14, 2, 0x4ADE80, "SNAKE");
+	gfx_draw_text(hud.x + (hi ? 32 : 22), hud.y + (hi ? 22 : 14), sc, 0x4ADE80, "SNAKE");
 	snprintf(line, sizeof(line), "SCORE %d   BEST %d", score, best);
-	gfx_draw_text(hud.x + 22, hud.y + 56, 2, 0xFFFFFF, line);
+	gfx_draw_text(hud.x + (hi ? 32 : 22), hud.y + (hi ? 82 : 56), sc, 0xFFFFFF, line);
 
-	btn_exit.w = 122;
-	btn_exit.h = 56;
-	btn_exit.x = hud.x + hud.w - btn_exit.w - 16;
+	btn_exit.w = hi ? 176 : 122;
+	btn_exit.h = hi ? 80 : 56;
+	btn_exit.x = hud.x + hud.w - btn_exit.w - (hi ? 24 : 16);
 	btn_exit.y = hud.y + (hud.h - btn_exit.h) / 2;
-	gfx_draw_button(&btn_exit, "EXIT", 2, 0, 0, 0);
+	gfx_draw_button(&btn_exit, "EXIT", sc, 0, 0, 0);
 
-	btn_mode.w = 136;
-	btn_mode.h = 56;
-	btn_mode.x = btn_exit.x - btn_mode.w - 12;
+	btn_mode.w = hi ? 196 : 136;
+	btn_mode.h = hi ? 80 : 56;
+	btn_mode.x = btn_exit.x - btn_mode.w - (hi ? 18 : 12);
 	btn_mode.y = btn_exit.y;
-	gfx_draw_button(&btn_mode, wrap_walls ? "WRAP" : "WALLS", 2, 0,
+	gfx_draw_button(&btn_mode, wrap_walls ? "WRAP" : "WALLS", sc, 0,
 			wrap_walls, 0);
 }
 

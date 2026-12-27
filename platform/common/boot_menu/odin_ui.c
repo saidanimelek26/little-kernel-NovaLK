@@ -52,7 +52,7 @@ static int g_odin_pct = -1;
 static int g_odin_err;
 static char g_odin_status[48] = "Waiting for USB cable";
 static char g_odin_part[36] = "";
-static int g_w, g_h;
+static int g_w, g_h, g_hi;
 
 static struct odin_info_row g_info[ODIN_INFO_MAX];
 static int g_info_count;
@@ -145,15 +145,21 @@ static void odin_paint_usb(void)
 	char right_lbl[16];
 	char part_lbl[52];
 	int pct = (g_odin_pct < 0) ? 0 : (g_odin_pct > 100 ? 100 : g_odin_pct);
+	int sc = g_hi ? 3 : 2;
+	int pad = g_hi ? 36 : 24;
 
-	odin_card_solid(r, 24, g_odin_usb);
-	gfx_fill_circle(r->x + 42, r->y + 48, 14, ring_col);
-	gfx_fill_circle(r->x + 42, r->y + 48, 8, dot_col);
+	odin_card_solid(r, g_hi ? 34 : 24, g_odin_usb);
+	gfx_fill_circle(r->x + (g_hi ? 58 : 42), r->y + (g_hi ? 68 : 48),
+			g_hi ? 20 : 14, ring_col);
+	gfx_fill_circle(r->x + (g_hi ? 58 : 42), r->y + (g_hi ? 68 : 48),
+			g_hi ? 11 : 8, dot_col);
 
-	gfx_draw_text_clip(r->x + 76, r->y + 18, r->w - 100, 2,
+	gfx_draw_text_clip(r->x + (g_hi ? 104 : 76), r->y + (g_hi ? 24 : 18),
+			   r->w - (g_hi ? 140 : 100), sc,
 			   g_odin_err ? t->danger : (g_odin_usb ? t->ok : 0xFFFFFF),
 			   g_odin_usb ? "USB HOST CONNECTED (COM)" : "WAITING FOR USB CABLE");
-	gfx_draw_text_clip(r->x + 76, r->y + 54, r->w - 100, 2,
+	gfx_draw_text_clip(r->x + (g_hi ? 104 : 76), r->y + (g_hi ? 82 : 54),
+			   r->w - (g_hi ? 140 : 100), sc,
 			   g_odin_err ? t->danger : t->text_dim, g_odin_status);
 
 	if (g_odin_part[0])
@@ -161,15 +167,17 @@ static void odin_paint_usb(void)
 	else
 		snprintf(part_lbl, sizeof(part_lbl), "PROTOCOL: ODIN v2.0 / AT");
 
-	gfx_draw_text_clip(r->x + 24, r->y + 104, r->w - 130, 2, 0x38BDF8, part_lbl);
+	gfx_draw_text_clip(r->x + pad, r->y + (g_hi ? 148 : 104),
+			   r->w - (g_hi ? 180 : 130), sc, 0x38BDF8, part_lbl);
 
 	if (g_odin_pct >= 0) {
 		snprintf(right_lbl, sizeof(right_lbl), "%d%%", pct);
-		gfx_draw_text_right(r->x + r->w - 24, r->y + 104, 2,
+		gfx_draw_text_right(r->x + r->w - pad, r->y + (g_hi ? 148 : 104), sc,
 				    g_odin_err ? t->danger : t->ok, right_lbl);
 	}
 
-	gfx_draw_progress(r->x + 24, r->y + 142, r->w - 48, 14, pct,
+	gfx_draw_progress(r->x + pad, r->y + (g_hi ? 210 : 142),
+			  r->w - 2 * pad, g_hi ? 20 : 14, pct,
 			  t->border, g_odin_err ? t->danger : 0x0EA5E9);
 }
 
@@ -177,15 +185,19 @@ static void odin_paint_console(void)
 {
 	const struct nova_theme *t = gfx_theme();
 	const struct nova_rect *r = &g_log_r;
+	int sc = g_hi ? 3 : 2;
+	int pad = g_hi ? 36 : 24;
+	int step = g_hi ? 58 : 36;
+	int y0 = r->y + (g_hi ? 96 : 56);
 	int i;
 
-	odin_card_solid(r, 24, 0);
-	gfx_draw_text(r->x + 24, r->y + 18, 2, t->accent, "ODIN / AT CONSOLE");
+	odin_card_solid(r, g_hi ? 34 : 24, 0);
+	gfx_draw_text(r->x + pad, r->y + (g_hi ? 28 : 18), sc, t->accent, "ODIN / AT CONSOLE");
 
 	if (!g_log_count) {
-		gfx_draw_text(r->x + 24, r->y + 62, 2, t->text_dim,
+		gfx_draw_text(r->x + pad, y0 + (g_hi ? 8 : 6), sc, t->text_dim,
 			      "> ODIN3 / Heimdall / Thor");
-		gfx_draw_text(r->x + 24, r->y + 98, 2, t->text_dim,
+		gfx_draw_text(r->x + pad, y0 + step + (g_hi ? 8 : 6), sc, t->text_dim,
 			      "> AT+DEVCONINFO / AT+HELP");
 		return;
 	}
@@ -195,7 +207,7 @@ static void odin_paint_console(void)
 		int is_latest = (i == g_log_count - 1);
 
 		snprintf(line, sizeof(line), "> %s", g_log[i]);
-		gfx_draw_text_clip(r->x + 24, r->y + 56 + i * 36, r->w - 48, 2,
+		gfx_draw_text_clip(r->x + pad, y0 + i * step, r->w - 2 * pad, sc,
 				   is_latest ? t->ok : t->text_dim, line);
 	}
 }
@@ -208,14 +220,16 @@ static void odin_paint_button(int idx, int pressed)
 	static const u32 bot[ODIN_BTN_COUNT] = { 0x059669, 0x06B6D4, 0xB91C1C };
 	const struct nova_rect *r = &g_btn_r[idx];
 	u32 fg = g_odin_busy ? gfx_theme()->text_dim : 0xFFFFFF;
+	int isz = g_hi ? 104 : 64;
 
-	odin_card_solid(r, 24, pressed && !g_odin_busy);
-	gfx_draw_app_icon(r->x + (r->w - 64) / 2, r->y + 16, 64,
+	odin_card_solid(r, g_hi ? 34 : 24, pressed && !g_odin_busy);
+	gfx_draw_app_icon(r->x + (r->w - isz) / 2, r->y + (g_hi ? 26 : 16), isz,
 			  ico[idx],
 			  g_odin_busy ? 0x334155 : top[idx],
 			  g_odin_busy ? 0x1E293B : bot[idx],
 			  pressed && !g_odin_busy);
-	gfx_draw_text_center(r->x + r->w / 2, r->y + 92, 2, fg, lbl[idx]);
+	gfx_draw_text_center(r->x + r->w / 2, r->y + (g_hi ? 148 : 92),
+			     g_hi ? 3 : 2, fg, lbl[idx]);
 }
 
 #ifdef MTK_TPD_SUPPORT
@@ -283,10 +297,10 @@ static int odin_touch_thread(void *arg)
 					break;
 				}
 			}
-		} else if (latched && ++miss >= 4) {
+		} else if (latched && ++miss >= 2) {
 			latched = 0;
 		}
-		thread_sleep(16);
+		thread_sleep(10);
 	}
 
 	return 0;
@@ -314,8 +328,8 @@ void novalk_odin_ui_show(void)
 {
 	const struct nova_theme *t;
 	struct novalk_prefs prefs;
-	int mx = 32, cw, y, i;
-	int bw, gap = 16;
+	int mx, cw, y, i;
+	int bw, bh, gap, btn_y;
 
 	mt65xx_backlight_on();
 	lockstore_init();
@@ -324,12 +338,15 @@ void novalk_odin_ui_show(void)
 	nova_haptic_set_enabled(prefs.haptics);
 	novalk_backlight_set_percent(prefs.brightness);
 
-	if (gfx_init(0) != 0)
+	if (gfx_init(1) != 0)
 		return;
 
 	t = gfx_theme();
 	g_w = gfx_width();
 	g_h = gfx_height();
+	g_hi = gfx_is_fhd();
+	mx = g_hi ? 44 : 32;
+	gap = g_hi ? 24 : 16;
 	cw = g_w - 2 * mx;
 
 	odin_info_collect();
@@ -337,70 +354,92 @@ void novalk_odin_ui_show(void)
 	gfx_draw_wallpaper();
 	gfx_draw_status_bar("ODIN DOWNLOAD", 0);
 
-	y = NOVA_STATUS_BAR_H + 22;
+	y = NOVA_STATUS_BAR_H + (g_hi ? 34 : 22);
 	{
-		int nw = gfx_text_width(4, "Nova");
-		int lw = gfx_text_width(4, "LK");
+		int bsc = g_hi ? 6 : 4;
+		int csc = g_hi ? 3 : 2;
+		int nw = gfx_text_width(bsc, "Nova");
+		int lw = gfx_text_width(bsc, "LK");
 		int bx = (g_w - (nw + lw)) / 2;
-		int pw = gfx_text_width(2, NOVALK_CREDIT_PREFIX);
-		int cw2 = gfx_text_width(2, NOVALK_CREDIT_NAME);
+		int pw = gfx_text_width(csc, NOVALK_CREDIT_PREFIX);
+		int cw2 = gfx_text_width(csc, NOVALK_CREDIT_NAME);
 		int cx = (g_w - (pw + cw2)) / 2;
 
-		gfx_draw_text_shadow(bx, y, 4, t->accent, "Nova");
-		gfx_draw_text_shadow(bx + nw, y, 4, 0xFFFFFF, "LK");
-		y += 72;
-		gfx_draw_text(cx, y, 2, t->text_dim, NOVALK_CREDIT_PREFIX);
-		gfx_draw_text(cx + pw, y, 2, t->accent, NOVALK_CREDIT_NAME);
-		y += 46;
+		gfx_draw_text_shadow(bx, y, bsc, t->accent, "Nova");
+		gfx_draw_text_shadow(bx + nw, y, bsc, 0xFFFFFF, "LK");
+		y += g_hi ? 108 : 72;
+		gfx_draw_text(cx, y, csc, t->text_dim, NOVALK_CREDIT_PREFIX);
+		gfx_draw_text(cx + pw, y, csc, t->accent, NOVALK_CREDIT_NAME);
+		y += g_hi ? 74 : 46;
 	}
 
 	g_hero_r.x = mx;
 	g_hero_r.y = y;
 	g_hero_r.w = cw;
-	g_hero_r.h = 136;
-	gfx_draw_glass_panel(&g_hero_r, 26, 195, 1);
-	gfx_draw_app_icon(g_hero_r.x + 24, g_hero_r.y + 24, 88,
-			  ICON_DOWNLOAD, 0x0284C7, 0x0EA5E9, 0);
-	gfx_draw_text_shadow(g_hero_r.x + 134, g_hero_r.y + 26, 3, 0xFFFFFF, "DOWNLOAD MODE");
-	gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, 0x38BDF8,
-		      NOVALK_DEVICE_SHORT "  -  ODIN / AT");
-	y += g_hero_r.h + 22;
+	g_hero_r.h = g_hi ? 200 : 136;
+	gfx_draw_glass_panel(&g_hero_r, g_hi ? 36 : 26, 195, 1);
+	if (g_hi) {
+		gfx_draw_app_icon(g_hero_r.x + 36, g_hero_r.y + 34, 132,
+				  ICON_DOWNLOAD, 0x0284C7, 0x0EA5E9, 0);
+		gfx_draw_text_shadow(g_hero_r.x + 196, g_hero_r.y + 40, 4, 0xFFFFFF, "DOWNLOAD MODE");
+		gfx_draw_text(g_hero_r.x + 196, g_hero_r.y + 120, 3, 0x38BDF8,
+			      NOVALK_DEVICE_SHORT "  -  ODIN / AT");
+	} else {
+		gfx_draw_app_icon(g_hero_r.x + 24, g_hero_r.y + 24, 88,
+				  ICON_DOWNLOAD, 0x0284C7, 0x0EA5E9, 0);
+		gfx_draw_text_shadow(g_hero_r.x + 134, g_hero_r.y + 26, 3, 0xFFFFFF, "DOWNLOAD MODE");
+		gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, 0x38BDF8,
+			      NOVALK_DEVICE_SHORT "  -  ODIN / AT");
+	}
+	y += g_hero_r.h + (g_hi ? 34 : 22);
 
 	g_info_r.x = mx;
 	g_info_r.y = y;
 	g_info_r.w = cw;
-	g_info_r.h = 68 + g_info_count * 42 + 16;
-	gfx_draw_glass_panel(&g_info_r, 26, 175, 0);
-	gfx_draw_text(g_info_r.x + 24, g_info_r.y + 20, 2, t->accent, "DEVICE TELEMETRY");
+	g_info_r.h = g_hi ? (96 + g_info_count * 64 + 26) : (68 + g_info_count * 42 + 16);
+	gfx_draw_glass_panel(&g_info_r, g_hi ? 36 : 26, 175, 0);
+	gfx_draw_text(g_info_r.x + (g_hi ? 36 : 24), g_info_r.y + (g_hi ? 28 : 20),
+		      g_hi ? 3 : 2, t->accent, "DEVICE TELEMETRY");
 	for (i = 0; i < g_info_count; i++) {
-		int ry = g_info_r.y + 64 + i * 42;
+		int pad = g_hi ? 36 : 24;
+		int sc = g_hi ? 3 : 2;
+		int ry = g_info_r.y + (g_hi ? 94 : 64) + i * (g_hi ? 64 : 42);
+		int vsc = (g_hi && gfx_text_width(3, g_info[i].value) > cw - 340) ? 2 : sc;
 
-		gfx_draw_text(g_info_r.x + 24, ry, 2, t->text_dim, g_info[i].label);
-		gfx_draw_text_right(g_info_r.x + g_info_r.w - 24, ry, 2,
+		gfx_draw_text(g_info_r.x + pad, ry, sc, t->text_dim, g_info[i].label);
+		gfx_draw_text_right(g_info_r.x + g_info_r.w - pad,
+				    ry + (sc - vsc) * 8, vsc,
 				    g_info[i].color, g_info[i].value);
 	}
-	y += g_info_r.h + 22;
+	y += g_info_r.h + (g_hi ? 34 : 22);
 
 	g_usb_r.x = mx;
 	g_usb_r.y = y;
 	g_usb_r.w = cw;
-	g_usb_r.h = 176;
+	g_usb_r.h = g_hi ? 258 : 176;
 	odin_paint_usb();
-	y += g_usb_r.h + 22;
+	y += g_usb_r.h + (g_hi ? 34 : 22);
+
+	bh = g_hi ? 216 : 136;
+	btn_y = g_hi ? (g_h - bh - 76) : (y + 176 + 26);
 
 	g_log_r.x = mx;
 	g_log_r.y = y;
 	g_log_r.w = cw;
-	g_log_r.h = 176;
+	g_log_r.h = g_hi ? (btn_y - y - 40) : 176;
+	if (g_log_r.h < (g_hi ? 280 : 176))
+		g_log_r.h = g_hi ? 280 : 176;
 	odin_paint_console();
-	y += g_log_r.h + 26;
+
+	if (btn_y < g_log_r.y + g_log_r.h + (g_hi ? 36 : 26))
+		btn_y = g_log_r.y + g_log_r.h + (g_hi ? 36 : 26);
 
 	bw = (cw - (ODIN_BTN_COUNT - 1) * gap) / ODIN_BTN_COUNT;
 	for (i = 0; i < ODIN_BTN_COUNT; i++) {
 		g_btn_r[i].x = mx + i * (bw + gap);
-		g_btn_r[i].y = y;
+		g_btn_r[i].y = btn_y;
 		g_btn_r[i].w = bw;
-		g_btn_r[i].h = 136;
+		g_btn_r[i].h = bh;
 		odin_paint_button(i, 0);
 	}
 

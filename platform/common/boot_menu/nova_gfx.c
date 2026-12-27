@@ -12,6 +12,8 @@
 
 extern int get_bat_volt(int times);
 extern kal_bool pmic_chrdet_status(void);
+extern void *mt_get_tempfb_addr(void) __attribute__((weak));
+extern UINT32 mt_get_fb_size(void) __attribute__((weak));
 
 static const struct nova_theme g_themes[NOVALK_THEME_COUNT] = {
 	{
@@ -73,6 +75,7 @@ static const s16 g_sin60[60] = {
 static int g_theme_id;
 static int g_w, g_h;
 static u32 *g_shadow;
+static int g_shadow_owned;
 static u32 *g_fb;
 static unsigned int g_fb_stride;
 static unsigned int g_bpp;
@@ -125,9 +128,22 @@ int gfx_init(int use_backbuffer)
 
 	g_init_depth++;
 	if (use_backbuffer && !g_shadow && g_bpp == 4u) {
-		g_shadow = (u32 *)malloc((size_t)g_w * (size_t)g_h * 4u);
+		size_t need = (size_t)g_w * (size_t)g_h * 4u;
+
+		g_shadow = (u32 *)malloc(need);
+		if (g_shadow) {
+			g_shadow_owned = 1;
+		} else if (mt_get_tempfb_addr && mt_get_fb_size &&
+			   (size_t)mt_get_fb_size() >= need) {
+			void *tfb = mt_get_tempfb_addr();
+
+			if (tfb && tfb != (void *)g_fb) {
+				g_shadow = (u32 *)tfb;
+				g_shadow_owned = 0;
+			}
+		}
 		if (g_shadow)
-			memset(g_shadow, 0, (size_t)g_w * (size_t)g_h * 4u);
+			memset(g_shadow, 0, need);
 	}
 
 	g_dirty_y0 = g_h;
@@ -140,8 +156,12 @@ void gfx_shutdown(void)
 	if (g_init_depth > 0)
 		g_init_depth--;
 	if (g_init_depth == 0 && g_shadow) {
-		free(g_shadow);
+		if (g_shadow_owned)
+			free(g_shadow);
+		else
+			memset(g_shadow, 0, (size_t)g_w * (size_t)g_h * 4u);
 		g_shadow = NULL;
+		g_shadow_owned = 0;
 	}
 }
 
@@ -153,6 +173,16 @@ int gfx_width(void)
 int gfx_height(void)
 {
 	return g_h;
+}
+
+int gfx_is_fhd(void)
+{
+	return g_w >= 960 && g_h >= 2000;
+}
+
+int gfx_status_bar_h(void)
+{
+	return gfx_is_fhd() ? 96 : 64;
 }
 
 const struct nova_theme *gfx_theme(void)
@@ -529,40 +559,57 @@ static const struct wp_palette g_wallpapers[NOVALK_THEME_COUNT] = {
 	{ 0x0D0A28, 0x1E144D, 0x0B1536, 0x8B5CF6, 0x3B82F6, 0xEC4899 }
 };
 
-static void draw_soft_orb(int cx, int cy, int rad, u32 col, int max_a)
+static void draw_soft_orb_clipped(int cx, int cy, int rad, u32 col, int max_a,
+				  int clip_y0, int clip_y1)
 {
-	int x0, x1, y0, y1, y, x;
-	u32 r2;
+	int y0, y1, y, x;
+	u32 r2, inv_r2;
 
 	if (g_bpp != 4u || rad <= 0)
 		return;
 
-	x0 = cx - rad;
-	x1 = cx + rad;
 	y0 = cy - rad;
 	y1 = cy + rad;
-	if (x0 < 0) x0 = 0;
+	if (y0 < clip_y0) y0 = clip_y0;
+	if (y1 > clip_y1) y1 = clip_y1;
 	if (y0 < 0) y0 = 0;
-	if (x1 > g_w) x1 = g_w;
 	if (y1 > g_h) y1 = g_h;
-	if (x0 >= x1 || y0 >= y1)
+	if (y0 >= y1)
 		return;
 
 	r2 = (u32)rad * (u32)rad;
+	inv_r2 = (255u << 16) / r2;
 	for (y = y0; y < y1; y++) {
 		int dy = y - cy;
 		u32 dy2 = (u32)(dy * dy);
-		u32 *dst = gfx_row_ptr(y);
+		int span, rx0, rx1;
+		u32 *dst;
 
-		for (x = x0; x < x1; x++) {
+		if (dy2 >= r2)
+			continue;
+		span = (int)isqrt32(r2 - dy2);
+		rx0 = cx - span;
+		rx1 = cx + span + 1;
+		if (rx0 < 0) rx0 = 0;
+		if (rx1 > g_w) rx1 = g_w;
+		if (rx0 >= rx1)
+			continue;
+
+		dst = gfx_row_ptr(y);
+		for (x = rx0; x < rx1; x++) {
 			int dx = x - cx;
 			u32 d2 = (u32)(dx * dx) + dy2;
 
 			if (d2 < r2) {
 				u32 rem = r2 - d2;
-				u32 t = (rem * 255u) / r2;
-				u32 q = (t * t) >> 8;
-				u8 a = (u8)((q * (u32)max_a) >> 8);
+				u32 t = (rem * inv_r2) >> 16;
+				u32 q;
+				u8 a;
+
+				if (t > 255u)
+					t = 255u;
+				q = (t * t) >> 8;
+				a = (u8)((q * (u32)max_a) >> 8);
 				if (a > 0u)
 					dst[x] = gfx_blend_color(dst[x], col, a);
 			}
@@ -571,17 +618,45 @@ static void draw_soft_orb(int cx, int cy, int rad, u32 col, int max_a)
 	gfx_mark_dirty(y0, y1);
 }
 
-void gfx_draw_wallpaper(void)
+void gfx_draw_wallpaper_region(int y0, int y1)
 {
 	const struct wp_palette *wp = &g_wallpapers[g_theme_id];
 	int mid = (g_h * 45) / 100;
+	int bot_h = g_h - mid;
+	int r1 = (g_w * 340) / 720;
+	int r2 = (g_w * 360) / 720;
+	int r3 = (g_w * 350) / 720;
+	int row;
 
-	gfx_fill_vgrad(0, 0, g_w, mid, wp->top, wp->mid);
-	gfx_fill_vgrad(0, mid, g_w, g_h - mid, wp->mid, wp->bot);
+	if (y0 < 0) y0 = 0;
+	if (y1 > g_h) y1 = g_h;
+	if (y0 >= y1)
+		return;
 
-	draw_soft_orb(g_w / 6, g_h / 5, 340, wp->orb1, 92);
-	draw_soft_orb((g_w * 5) / 6, (g_h * 44) / 100, 360, wp->orb2, 86);
-	draw_soft_orb(g_w / 4, (g_h * 82) / 100, 350, wp->orb3, 74);
+	if (g_bpp != 4u) {
+		video_fill_rect(wp->top, 0, y0, g_w, y1 - y0);
+		gfx_mark_dirty(y0, y1);
+		return;
+	}
+
+	for (row = y0; row < y1; row++) {
+		u32 c;
+		if (row < mid)
+			c = gfx_lerp_color(wp->top, wp->mid, row, mid > 1 ? mid - 1 : 1);
+		else
+			c = gfx_lerp_color(wp->mid, wp->bot, row - mid, bot_h > 1 ? bot_h - 1 : 1);
+		fill_span32(gfx_row_ptr(row), g_w, 0xFF000000u | c);
+	}
+	gfx_mark_dirty(y0, y1);
+
+	draw_soft_orb_clipped(g_w / 6, g_h / 5, r1, wp->orb1, 92, y0, y1);
+	draw_soft_orb_clipped((g_w * 5) / 6, (g_h * 44) / 100, r2, wp->orb2, 86, y0, y1);
+	draw_soft_orb_clipped(g_w / 4, (g_h * 82) / 100, r3, wp->orb3, 74, y0, y1);
+}
+
+void gfx_draw_wallpaper(void)
+{
+	gfx_draw_wallpaper_region(0, g_h);
 }
 
 void gfx_draw_glass_panel(const struct nova_rect *r, int radius, u8 fill_alpha, int highlighted)
@@ -1218,7 +1293,7 @@ void gfx_draw_toggle(int x, int y, int w, int h, int on)
 void gfx_draw_slider(int x, int y, int w, int h, int pct)
 {
 	const struct nova_theme *t = gfx_theme();
-	int tr_h = 12;
+	int tr_h = h >= 80 ? 18 : 12;
 	int tr_y = y + (h - tr_h) / 2;
 	int kr = h / 2 - 4;
 	int kx;
@@ -1327,14 +1402,6 @@ void gfx_draw_icon(int icon, int cx, int cy, int sz, u32 color)
 		gfx_fill_circle(cx + s / 2, cy - s / 2, 4, color);
 		gfx_fill_circle(cx - s / 2, cy + s / 2, 4, color);
 		gfx_fill_circle(cx + s / 2, cy + s / 2, 5, color);
-		break;
-
-	case ICON_WIFI:
-		gfx_fill_circle(cx, cy + r - 8, 5, color);
-		gfx_draw_line(cx - s, cy + 4, cx, cy - 4, 3, color);
-		gfx_draw_line(cx, cy - 4, cx + s, cy + 4, 3, color);
-		gfx_draw_line(cx - r + 4, cy - 4, cx, cy - r + 8, 3, color);
-		gfx_draw_line(cx, cy - r + 8, cx + r - 4, cy - 4, 3, color);
 		break;
 
 	case ICON_SNAKE:
@@ -1488,12 +1555,16 @@ void gfx_draw_status_bar(const char *title, int touch_ok)
 	struct rtc_time tm;
 	char clk[16];
 	char bat[16];
+	int hi = gfx_is_fhd();
+	int sbh = NOVA_STATUS_BAR_H;
+	int sc = hi ? 3 : 2;
+	int ty = (sbh - 16 * sc) / 2;
 	int mv, pct, chg;
-	int bx, by, bw, bh, fill_w;
+	int bx, by, bw, bh, tip_w, fill_w;
 	u32 bat_col;
 
-	gfx_fill_rect(0, 0, g_w, NOVA_STATUS_BAR_H, t->bar_bg);
-	gfx_fill_rect(0, NOVA_STATUS_BAR_H - 1, g_w, 1, t->border);
+	gfx_fill_rect(0, 0, g_w, sbh, t->bar_bg);
+	gfx_fill_rect(0, sbh - (hi ? 2 : 1), g_w, hi ? 2 : 1, t->border);
 
 	memset(&tm, 0, sizeof(tm));
 	rtc_get_time(&tm);
@@ -1505,58 +1576,76 @@ void gfx_draw_status_bar(const char *title, int touch_ok)
 		snprintf(clk, sizeof(clk), "%02u:%02u",
 			 (unsigned)((up / 60u) % 60u), (unsigned)(up % 60u));
 	}
-	gfx_draw_text(24, 16, 2, t->text, clk);
+	gfx_draw_text(hi ? 36 : 24, ty, sc, t->text, clk);
 
 	if (lockstore_enabled())
-		gfx_fill_circle(122, 32, 6, t->ok);
+		gfx_fill_circle(hi ? 176 : 122, sbh / 2, hi ? 8 : 6, t->ok);
 
-	if (title)
-		gfx_draw_text_center(g_w / 2, 16, 2, t->text_dim, title);
+	if (title) {
+		if (hi) {
+			int tx = lockstore_enabled() ? 198 : 182;
+			gfx_draw_text_clip(tx, (sbh - 32) / 2, 290, 2, t->text_dim, title);
+		} else {
+			gfx_draw_text_center(g_w / 2, 16, 2, t->text_dim, title);
+		}
+	}
 
 	mv = get_bat_volt(1);
 	pct = nova_battery_percent(mv);
 	chg = (pmic_chrdet_status() == KAL_TRUE);
 
-	bw = 44;
-	bh = 22;
-	bx = g_w - 24 - bw - 4;
-	by = (NOVA_STATUS_BAR_H - bh) / 2;
+	bw = hi ? 62 : 44;
+	bh = hi ? 30 : 22;
+	tip_w = hi ? 6 : 4;
+	bx = g_w - (hi ? 36 : 24) - bw - tip_w;
+	by = (sbh - bh) / 2;
 
 	if (pct < 0)
 		pct = 50;
 	bat_col = chg ? t->ok : (pct <= 15 ? t->danger : (pct <= 30 ? t->warn : t->accent));
 
-	gfx_stroke_rrect(bx, by, bw, bh, 5, 2, t->text_dim);
-	gfx_fill_rect(bx + bw, by + 6, 4, bh - 12, t->text_dim);
-	fill_w = ((bw - 8) * pct) / 100;
-	if (fill_w < 3 && pct > 0)
-		fill_w = 3;
+	gfx_stroke_rrect(bx, by, bw, bh, hi ? 7 : 5, hi ? 3 : 2, t->text_dim);
+	gfx_fill_rect(bx + bw, by + (hi ? 8 : 6), tip_w, bh - (hi ? 16 : 12), t->text_dim);
+	fill_w = ((bw - (hi ? 12 : 8)) * pct) / 100;
+	if (fill_w < (hi ? 4 : 3) && pct > 0)
+		fill_w = hi ? 4 : 3;
 	if (fill_w > 0)
-		gfx_fill_rrect(bx + 4, by + 4, fill_w, bh - 8, 2, bat_col);
+		gfx_fill_rrect(bx + (hi ? 6 : 4), by + (hi ? 6 : 4),
+			       fill_w, bh - (hi ? 12 : 8), hi ? 3 : 2, bat_col);
 
 	snprintf(bat, sizeof(bat), "%d%%%s", pct, chg ? "+" : "");
-	gfx_draw_text_right(bx - 12, 16, 2, chg ? t->ok : t->text, bat);
+	gfx_draw_text_right(bx - (hi ? 16 : 12), ty, sc, chg ? t->ok : t->text, bat);
 
 	if (touch_ok)
-		gfx_fill_circle(bx - 12 - gfx_text_width(2, bat) - 18, 32, 5, t->accent);
+		gfx_fill_circle(bx - (hi ? 16 : 12) - gfx_text_width(sc, bat) - (hi ? 22 : 18),
+				sbh / 2, hi ? 7 : 5, t->accent);
 }
 
 void gfx_draw_app_header(const char *title, struct nova_rect *back_btn, int touch_ok)
 {
 	const struct nova_theme *t = gfx_theme();
-	int hy = NOVA_STATUS_BAR_H + 16;
+	int hi = gfx_is_fhd();
+	int hy = NOVA_STATUS_BAR_H + (hi ? 22 : 16);
 
 	gfx_clear_bg();
 	gfx_draw_status_bar(NULL, touch_ok);
 
-	back_btn->x = 24;
+	back_btn->x = hi ? 36 : 24;
 	back_btn->y = hy;
-	back_btn->w = 136;
-	back_btn->h = 58;
-	gfx_draw_button(back_btn, NULL, 2, 0, 0, 0);
-	gfx_draw_icon(ICON_BACK, back_btn->x + 30, back_btn->y + back_btn->h / 2, 24, t->accent);
-	gfx_draw_text(back_btn->x + 50, back_btn->y + (back_btn->h - 32) / 2, 2, t->text, "BACK");
+	back_btn->w = hi ? 196 : 136;
+	back_btn->h = hi ? 76 : 58;
+	gfx_draw_button(back_btn, NULL, hi ? 3 : 2, 0, 0, 0);
+	gfx_draw_icon(ICON_BACK, back_btn->x + (hi ? 42 : 30),
+		      back_btn->y + back_btn->h / 2, hi ? 30 : 24, t->accent);
+	gfx_draw_text(back_btn->x + (hi ? 70 : 50),
+		      back_btn->y + (back_btn->h - (hi ? 48 : 32)) / 2,
+		      hi ? 3 : 2, t->text, "BACK");
 
-	gfx_draw_text_center(g_w / 2 + 46, hy + 6, 3, t->accent, title);
-	gfx_fill_hgrad(24, hy + 72, g_w - 48, 2, t->accent, t->border);
+	if (hi) {
+		gfx_draw_text_center(g_w / 2, hy + 6, 4, t->accent, title);
+		gfx_fill_hgrad(36, hy + 96, g_w - 72, 3, t->accent, t->border);
+	} else {
+		gfx_draw_text_center(g_w / 2 + 46, hy + 6, 3, t->accent, title);
+		gfx_fill_hgrad(24, hy + 72, g_w - 48, 2, t->accent, t->border);
+	}
 }

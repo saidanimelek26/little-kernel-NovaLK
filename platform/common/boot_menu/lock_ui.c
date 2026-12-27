@@ -15,7 +15,7 @@
 #define MAX_WAIT_S	600
 #define VERIFY_TRIES	5
 
-static int W, H;
+static int W, H, HI;
 static int g_touch;
 static struct nova_input g_in;
 
@@ -23,7 +23,7 @@ static void draw_lock_header(const char *heading, const char *sub,
 			     const char *status, int is_err, int show_clock)
 {
 	const struct nova_theme *t = gfx_theme();
-	int y = NOVA_STATUS_BAR_H + 30;
+	int y = NOVA_STATUS_BAR_H + (HI ? 48 : 30);
 
 	gfx_draw_wallpaper();
 	gfx_draw_status_bar("SECURITY", g_touch);
@@ -31,6 +31,7 @@ static void draw_lock_header(const char *heading, const char *sub,
 	if (show_clock) {
 		struct rtc_time tm;
 		char clk[16];
+		int sc = HI ? 8 : 6;
 
 		memset(&tm, 0, sizeof(tm));
 		rtc_get_time(&tm);
@@ -42,26 +43,27 @@ static void draw_lock_header(const char *heading, const char *sub,
 			snprintf(clk, sizeof(clk), "%02u:%02u",
 				 (unsigned)((up / 60u) % 60u), (unsigned)(up % 60u));
 		}
-		gfx_draw_text_shadow((W - gfx_text_width(6, clk)) / 2, y, 6, 0xFFFFFF, clk);
-		y += 110;
+		gfx_draw_text_shadow((W - gfx_text_width(sc, clk)) / 2, y, sc, 0xFFFFFF, clk);
+		y += HI ? 156 : 110;
 	} else {
-		gfx_draw_text_shadow((W - gfx_text_width(4, heading)) / 2, y + 12,
-				     4, t->accent, heading);
-		y += 92;
+		int sc = HI ? 5 : 4;
+		gfx_draw_text_shadow((W - gfx_text_width(sc, heading)) / 2, y + (HI ? 18 : 12),
+				     sc, t->accent, heading);
+		y += HI ? 128 : 92;
 	}
 
 	if (sub)
-		gfx_draw_text_center(W / 2, y, 2, 0xE2ECFF, sub);
+		gfx_draw_text_center(W / 2, y, HI ? 3 : 2, 0xE2ECFF, sub);
 	if (status)
-		gfx_draw_text_center(W / 2, y + 108, 2,
+		gfx_draw_text_center(W / 2, y + (HI ? 156 : 108), HI ? 3 : 2,
 				     is_err ? t->danger : t->text_dim, status);
 }
 
 static void draw_pin_dots(int len, int max, int y)
 {
 	const struct nova_theme *t = gfx_theme();
-	int rad = 14;
-	int step = 52;
+	int rad = HI ? 20 : 14;
+	int step = HI ? 76 : 52;
 	int total = (max - 1) * step;
 	int x0 = (W - total) / 2;
 	int i;
@@ -70,10 +72,10 @@ static void draw_pin_dots(int len, int max, int y)
 		int cx = x0 + i * step;
 
 		if (i < len) {
-			gfx_fill_circle(cx, y, rad + 3, t->accent_glow);
+			gfx_fill_circle(cx, y, rad + (HI ? 5 : 3), t->accent_glow);
 			gfx_fill_circle(cx, y, rad, t->accent);
 		} else {
-			gfx_draw_circle(cx, y, rad, 2, t->border_hi);
+			gfx_draw_circle(cx, y, rad, HI ? 3 : 2, t->border_hi);
 		}
 	}
 }
@@ -82,17 +84,18 @@ static void show_toast_screen(const char *title, const char *text, u32 color, in
 {
 	struct nova_rect card;
 
-	card.w = W - 96;
-	card.h = 240;
-	card.x = 48;
+	card.w = W - (HI ? 120 : 96);
+	card.h = HI ? 340 : 240;
+	card.x = (W - card.w) / 2;
 	card.y = (H - card.h) / 2;
 
 	gfx_draw_wallpaper();
 	gfx_draw_status_bar("SECURITY", g_touch);
-	gfx_draw_glass_panel(&card, 32, 210, 1);
-	gfx_draw_text_center(W / 2, card.y + 62, 3, color, title);
+	gfx_draw_glass_panel(&card, HI ? 44 : 32, 210, 1);
+	gfx_draw_text_center(W / 2, card.y + (HI ? 88 : 62), HI ? 4 : 3, color, title);
 	if (text)
-		gfx_draw_text_center(W / 2, card.y + 144, 2, gfx_theme()->text_dim, text);
+		gfx_draw_text_center(W / 2, card.y + (HI ? 200 : 144),
+				     HI ? 3 : 2, gfx_theme()->text_dim, text);
 	gfx_present_full();
 	mdelay(ms);
 }
@@ -105,11 +108,11 @@ static const char *const g_key_lbl[12] = {
 
 static void pin_layout(void)
 {
-	int sz = 142;
-	int gap_x = 46;
-	int gap_y = 28;
+	int sz = HI ? 204 : 142;
+	int gap_x = HI ? 64 : 46;
+	int gap_y = HI ? 42 : 28;
 	int x0 = (W - (3 * sz + 2 * gap_x)) / 2;
-	int y0 = 490;
+	int y0 = HI ? 760 : 490;
 	int i;
 
 	for (i = 0; i < 12; i++) {
@@ -119,10 +122,10 @@ static void pin_layout(void)
 		g_keyr[i].h = sz;
 	}
 
-	g_cancel.w = 280;
-	g_cancel.h = 72;
+	g_cancel.w = HI ? 400 : 280;
+	g_cancel.h = HI ? 104 : 72;
 	g_cancel.x = (W - g_cancel.w) / 2;
-	g_cancel.y = y0 + 4 * (sz + gap_y) + 32;
+	g_cancel.y = y0 + 4 * (sz + gap_y) + (HI ? 56 : 32);
 }
 
 static void draw_pin_key(int idx, int pressed)
@@ -132,7 +135,7 @@ static void draw_pin_key(int idx, int pressed)
 	int cx = r->x + r->w / 2;
 	int cy = r->y + r->h / 2;
 	int rad = r->w / 2;
-	int sc = (idx == 9 || idx == 11) ? 2 : 4;
+	int sc = (idx == 9 || idx == 11) ? (HI ? 3 : 2) : (HI ? 6 : 4);
 	u32 fg = (idx == 11) ? t->ok : (idx == 9 ? t->warn : 0xFFFFFF);
 
 	if (pressed) {
@@ -140,7 +143,7 @@ static void draw_pin_key(int idx, int pressed)
 		fg = t->bg_top;
 	} else {
 		gfx_fill_rrect_alpha(r->x, r->y, r->w, r->h, rad, 0x0B1528, 165);
-		gfx_draw_circle(cx, cy, rad, 2, (idx == 11) ? t->ok : 0x5B7399);
+		gfx_draw_circle(cx, cy, rad, HI ? 3 : 2, (idx == 11) ? t->ok : 0x5B7399);
 	}
 	gfx_draw_text_center(cx, cy - 8 * sc, sc, fg, g_key_lbl[idx]);
 }
@@ -150,14 +153,16 @@ static void draw_pin_screen(const char *heading, const char *sub,
 			    int cancellable, int show_clock, int pressed_key)
 {
 	int i;
-	int dots_y = show_clock ? (NOVA_STATUS_BAR_H + 196) : (NOVA_STATUS_BAR_H + 178);
+	int dots_y = show_clock ?
+		(NOVA_STATUS_BAR_H + (HI ? 290 : 196)) :
+		(NOVA_STATUS_BAR_H + (HI ? 262 : 178));
 
 	draw_lock_header(heading, sub, msg, is_err, show_clock);
 	draw_pin_dots(len, LOCK_PIN_MAX, dots_y);
 	for (i = 0; i < 12; i++)
 		draw_pin_key(i, i == pressed_key);
 	if (cancellable)
-		gfx_draw_button(&g_cancel, "CANCEL", 2, 0, 0, 0);
+		gfx_draw_button(&g_cancel, "CANCEL", HI ? 3 : 2, 0, 0, 0);
 	gfx_present_full();
 }
 
@@ -181,7 +186,7 @@ static int pin_prompt_touch(const char *heading, const char *sub,
 		if (ev & NEV_TAP) {
 			if (cancellable && nova_inside(&g_cancel, x, y)) {
 				nova_haptic_tick();
-				gfx_draw_button(&g_cancel, "CANCEL", 2, 1, 0, 0);
+				gfx_draw_button(&g_cancel, "CANCEL", HI ? 3 : 2, 1, 0, 0);
 				gfx_present();
 				mdelay(45);
 				out[0] = '\0';
@@ -225,13 +230,25 @@ static int pin_prompt_touch(const char *heading, const char *sub,
 	}
 }
 
-#define NODE_RAD	44
-#define NODE_HIT	66
-
-static int pat_gap, pat_cx0, pat_cy0;
+static int pat_gap, pat_cx0, pat_cy0, pat_rad, pat_hit;
 
 static void pat_layout(void)
 {
+	if (HI) {
+		pat_rad = 64;
+		pat_hit = 96;
+		pat_gap = 290;
+		pat_cx0 = W / 2 - pat_gap;
+		pat_cy0 = 860;
+		g_cancel.w = 400;
+		g_cancel.h = 104;
+		g_cancel.x = (W - g_cancel.w) / 2;
+		g_cancel.y = pat_cy0 + 2 * pat_gap + pat_rad + 140;
+		return;
+	}
+
+	pat_rad = 44;
+	pat_hit = 66;
 	pat_gap = (W - 220) / 2;
 	if (pat_gap > 205)
 		pat_gap = 205;
@@ -241,7 +258,7 @@ static void pat_layout(void)
 	g_cancel.w = 280;
 	g_cancel.h = 72;
 	g_cancel.x = (W - g_cancel.w) / 2;
-	g_cancel.y = pat_cy0 + 2 * pat_gap + NODE_RAD + 96;
+	g_cancel.y = pat_cy0 + 2 * pat_gap + pat_rad + 96;
 }
 
 static int node_x(int i)
@@ -261,16 +278,16 @@ static void draw_node(int i, int sel)
 	int cy = node_y(i);
 
 	if (sel) {
-		gfx_fill_circle(cx, cy, NODE_RAD + 8, t->accent_glow);
-		gfx_fill_circle(cx, cy, NODE_RAD, t->surface_sel);
-		gfx_draw_circle(cx, cy, NODE_RAD, 3, t->accent);
-		gfx_fill_circle(cx, cy, 18, 0xFFFFFF);
+		gfx_fill_circle(cx, cy, pat_rad + (HI ? 12 : 8), t->accent_glow);
+		gfx_fill_circle(cx, cy, pat_rad, t->surface_sel);
+		gfx_draw_circle(cx, cy, pat_rad, HI ? 4 : 3, t->accent);
+		gfx_fill_circle(cx, cy, HI ? 26 : 18, 0xFFFFFF);
 	} else {
-		gfx_fill_rrect_alpha(cx - NODE_RAD, cy - NODE_RAD,
-				     NODE_RAD * 2, NODE_RAD * 2, NODE_RAD,
+		gfx_fill_rrect_alpha(cx - pat_rad, cy - pat_rad,
+				     pat_rad * 2, pat_rad * 2, pat_rad,
 				     0x0B1528, 165);
-		gfx_draw_circle(cx, cy, NODE_RAD, 2, 0x5B7399);
-		gfx_fill_circle(cx, cy, 10, t->text_dim);
+		gfx_draw_circle(cx, cy, pat_rad, HI ? 3 : 2, 0x5B7399);
+		gfx_fill_circle(cx, cy, HI ? 14 : 10, t->text_dim);
 	}
 }
 
@@ -282,7 +299,7 @@ static int node_at(int x, int y)
 		int dx = x - node_x(i);
 		int dy = y - node_y(i);
 
-		if (dx * dx + dy * dy <= NODE_HIT * NODE_HIT)
+		if (dx * dx + dy * dy <= pat_hit * pat_hit)
 			return i;
 	}
 	return -1;
@@ -314,7 +331,7 @@ restart:
 	for (i = 0; i < 9; i++)
 		draw_node(i, 0);
 	if (cancellable)
-		gfx_draw_button(&g_cancel, "CANCEL", 2, 0, 0, 0);
+		gfx_draw_button(&g_cancel, "CANCEL", HI ? 3 : 2, 0, 0, 0);
 	gfx_present_full();
 
 	while (1) {
@@ -333,7 +350,7 @@ restart:
 			if (count == 0 && (ev & NEV_TAP) && cancellable &&
 			    nova_inside(&g_cancel, x, y)) {
 				nova_haptic_tick();
-				gfx_draw_button(&g_cancel, "CANCEL", 2, 1, 0, 0);
+				gfx_draw_button(&g_cancel, "CANCEL", HI ? 3 : 2, 1, 0, 0);
 				gfx_present();
 				mdelay(45);
 				out[0] = '\0';
@@ -361,7 +378,7 @@ restart:
 				if (last >= 0) {
 					gfx_draw_capsule(node_x(last), node_y(last),
 							 node_x(n), node_y(n),
-							 7, t->accent);
+							 HI ? 11 : 7, t->accent);
 					draw_node(last, 1);
 				}
 				draw_node(n, 1);
@@ -405,14 +422,20 @@ static int key_prompt(int type, const char *heading, const char *sub,
 
 	while (1) {
 		int ev;
-		struct nova_rect badge = { W / 2 - 90, 490, 180, 170 };
+		struct nova_rect badge;
+
+		badge.w = HI ? 260 : 180;
+		badge.h = HI ? 240 : 170;
+		badge.x = W / 2 - badge.w / 2;
+		badge.y = HI ? 740 : 490;
 
 		draw_lock_header(heading, sub, msg, msg_err, 0);
-		draw_pin_dots(len, max, NOVA_STATUS_BAR_H + 178);
-		gfx_draw_glass_panel(&badge, 32, 180, 1);
+		draw_pin_dots(len, max, NOVA_STATUS_BAR_H + (HI ? 262 : 178));
+		gfx_draw_glass_panel(&badge, HI ? 44 : 32, 180, 1);
 		snprintf(num, sizeof(num), "%d", cand);
-		gfx_draw_text_center(W / 2, 514, 8, t->accent, num);
-		gfx_draw_text_center(W / 2, 720, 2, t->text_dim, "VOL+ next   VOL- add   POWER ok");
+		gfx_draw_text_center(W / 2, badge.y + (HI ? 36 : 24), HI ? 11 : 8, t->accent, num);
+		gfx_draw_text_center(W / 2, badge.y + badge.h + (HI ? 84 : 60),
+				     HI ? 3 : 2, t->text_dim, "VOL+ next   VOL- add   POWER ok");
 		gfx_present_full();
 
 		for (;;) {
@@ -488,9 +511,9 @@ static void lockout_wait(void)
 	if (!total)
 		return;
 
-	card.w = W - 80;
-	card.h = 300;
-	card.x = 40;
+	card.w = W - (HI ? 112 : 80);
+	card.h = HI ? 420 : 300;
+	card.x = (W - card.w) / 2;
 	card.y = (H - card.h) / 2;
 
 	while (left) {
@@ -499,11 +522,13 @@ static void lockout_wait(void)
 
 		gfx_draw_wallpaper();
 		gfx_draw_status_bar("LOCKED", g_touch);
-		gfx_draw_glass_panel(&card, 32, 200, 1);
-		gfx_draw_text_center(W / 2, card.y + 46, 3, t->danger, "TOO MANY ATTEMPTS");
+		gfx_draw_glass_panel(&card, HI ? 44 : 32, 200, 1);
+		gfx_draw_text_center(W / 2, card.y + (HI ? 68 : 46), HI ? 4 : 3,
+				     t->danger, "TOO MANY ATTEMPTS");
 		snprintf(line, sizeof(line), "Try again in %u s", (unsigned)left);
-		gfx_draw_text_center(W / 2, card.y + 128, 3, 0xFFFFFF, line);
-		gfx_draw_progress(card.x + 40, card.y + 220, card.w - 80, 16,
+		gfx_draw_text_center(W / 2, card.y + (HI ? 184 : 128), HI ? 4 : 3, 0xFFFFFF, line);
+		gfx_draw_progress(card.x + (HI ? 56 : 40), card.y + (HI ? 310 : 220),
+				  card.w - (HI ? 112 : 80), HI ? 24 : 16,
 				  pct, t->border, t->danger);
 		gfx_present_full();
 
@@ -531,6 +556,7 @@ void novalk_lock_gate(int touch_ok)
 
 	W = gfx_width();
 	H = gfx_height();
+	HI = gfx_is_fhd();
 	g_touch = touch_ok;
 	nova_input_init(&g_in, touch_ok);
 	type = lockstore_type();
@@ -608,20 +634,20 @@ static int choose_type(void)
 	if (!g_touch)
 		return LOCK_PIN;
 
-	g_btn_a.w = g_btn_b.w = W - 96;
-	g_btn_a.h = g_btn_b.h = 136;
-	g_btn_a.x = g_btn_b.x = 48;
-	g_btn_a.y = 400;
-	g_btn_b.y = g_btn_a.y + g_btn_a.h + 28;
-	g_btn_c.w = 280;
-	g_btn_c.h = 74;
-	g_btn_c.x = (W - 280) / 2;
-	g_btn_c.y = g_btn_b.y + g_btn_b.h + 56;
+	g_btn_a.w = g_btn_b.w = W - (HI ? 120 : 96);
+	g_btn_a.h = g_btn_b.h = HI ? 196 : 136;
+	g_btn_a.x = g_btn_b.x = (W - g_btn_a.w) / 2;
+	g_btn_a.y = HI ? 620 : 400;
+	g_btn_b.y = g_btn_a.y + g_btn_a.h + (HI ? 44 : 28);
+	g_btn_c.w = HI ? 400 : 280;
+	g_btn_c.h = HI ? 104 : 74;
+	g_btn_c.x = (W - g_btn_c.w) / 2;
+	g_btn_c.y = g_btn_b.y + g_btn_b.h + (HI ? 84 : 56);
 
 	draw_lock_header("LOCK TYPE", "Choose unlock method", NULL, 0, 0);
-	gfx_draw_button(&g_btn_a, "PIN CODE", 3, 0, 1, 0);
-	gfx_draw_button(&g_btn_b, "PATTERN", 3, 0, 0, 0);
-	gfx_draw_button(&g_btn_c, "CANCEL", 2, 0, 0, 0);
+	gfx_draw_button(&g_btn_a, "PIN CODE", HI ? 4 : 3, 0, 1, 0);
+	gfx_draw_button(&g_btn_b, "PATTERN", HI ? 4 : 3, 0, 0, 0);
+	gfx_draw_button(&g_btn_c, "CANCEL", HI ? 3 : 2, 0, 0, 0);
 	gfx_present_full();
 
 	while (1) {
@@ -710,7 +736,7 @@ static void do_remove(void)
 static void settings_draw(struct nova_rect *back_btn)
 {
 	const struct nova_theme *t = gfx_theme();
-	struct nova_rect card = { 36, 200, W - 72, 180 };
+	struct nova_rect card;
 	int on = lockstore_enabled();
 	int can = lockstore_writable();
 	char line[48];
@@ -718,32 +744,43 @@ static void settings_draw(struct nova_rect *back_btn)
 	gfx_draw_wallpaper();
 	gfx_draw_status_bar("SECURITY", g_touch);
 
-	back_btn->x = 24;
-	back_btn->y = NOVA_STATUS_BAR_H + 16;
-	back_btn->w = 136;
-	back_btn->h = 58;
-	gfx_draw_button(back_btn, NULL, 2, 0, 0, 0);
-	gfx_draw_icon(ICON_BACK, back_btn->x + 30, back_btn->y + back_btn->h / 2, 24, t->accent);
-	gfx_draw_text(back_btn->x + 50, back_btn->y + 13, 2, 0xFFFFFF, "BACK");
-	gfx_draw_text_center(W / 2 + 46, NOVA_STATUS_BAR_H + 22, 3, t->accent, "SECURITY");
+	back_btn->x = HI ? 36 : 24;
+	back_btn->y = NOVA_STATUS_BAR_H + (HI ? 22 : 16);
+	back_btn->w = HI ? 196 : 136;
+	back_btn->h = HI ? 76 : 58;
+	gfx_draw_button(back_btn, NULL, HI ? 3 : 2, 0, 0, 0);
+	gfx_draw_icon(ICON_BACK, back_btn->x + (HI ? 42 : 30),
+		      back_btn->y + back_btn->h / 2, HI ? 30 : 24, t->accent);
+	gfx_draw_text(back_btn->x + (HI ? 70 : 50),
+		      back_btn->y + (back_btn->h - (HI ? 48 : 32)) / 2,
+		      HI ? 3 : 2, 0xFFFFFF, "BACK");
+	if (HI)
+		gfx_draw_text_center(W / 2, back_btn->y + 6, 4, t->accent, "SECURITY");
+	else
+		gfx_draw_text_center(W / 2 + 46, NOVA_STATUS_BAR_H + 22, 3, t->accent, "SECURITY");
 
-	gfx_draw_glass_panel(&card, 28, 175, on);
-	gfx_draw_app_icon(card.x + 28, card.y + 42, 96, ICON_SECURITY,
+	card.x = HI ? 44 : 36;
+	card.y = HI ? 248 : 200;
+	card.w = W - 2 * card.x;
+	card.h = HI ? 256 : 180;
+	gfx_draw_glass_panel(&card, HI ? 38 : 28, 175, on);
+	gfx_draw_app_icon(card.x + (HI ? 40 : 28), card.y + (HI ? 58 : 42), HI ? 140 : 96,
+			  ICON_SECURITY,
 			  on ? 0x10B981 : 0x475569, on ? 0x047857 : 0x1E293B, 0);
-	gfx_draw_text(card.x + 150, card.y + 44, 3, 0xFFFFFF,
-		      on ? "LOCK ACTIVE" : "UNLOCKED");
+	gfx_draw_text(card.x + (HI ? 216 : 150), card.y + (HI ? 62 : 44), HI ? 4 : 3,
+		      0xFFFFFF, on ? "LOCK ACTIVE" : "UNLOCKED");
 	if (on)
 		snprintf(line, sizeof(line), "Method: %s  (SHA-256)",
 			 type_name(lockstore_type()));
 	else
 		snprintf(line, sizeof(line), "%s",
 			 can ? "No boot lock configured" : "Flash storage read-only");
-	gfx_draw_text(card.x + 150, card.y + 106, 2,
+	gfx_draw_text(card.x + (HI ? 216 : 150), card.y + (HI ? 150 : 106), HI ? 3 : 2,
 		      on ? t->ok : (can ? t->text_dim : t->danger), line);
 
 	gfx_draw_button(&g_btn_a, on ? "CHANGE PASSWORD" : "SET PASSWORD",
-			3, 0, 1, !can);
-	gfx_draw_button(&g_btn_b, "REMOVE PASSWORD", 3, 0, 0, !on);
+			HI ? 4 : 3, 0, 1, !can);
+	gfx_draw_button(&g_btn_b, "REMOVE PASSWORD", HI ? 4 : 3, 0, 0, !on);
 	gfx_present_full();
 }
 
@@ -757,15 +794,16 @@ void novalk_lock_settings(int touch_ok)
 
 	W = gfx_width();
 	H = gfx_height();
+	HI = gfx_is_fhd();
 	g_touch = touch_ok;
 	nova_input_init(&g_in, touch_ok);
 	lockstore_init();
 
-	g_btn_a.w = g_btn_b.w = W - 72;
-	g_btn_a.h = g_btn_b.h = 128;
-	g_btn_a.x = g_btn_b.x = 36;
-	g_btn_a.y = 430;
-	g_btn_b.y = g_btn_a.y + g_btn_a.h + 26;
+	g_btn_a.w = g_btn_b.w = W - (HI ? 88 : 72);
+	g_btn_a.h = g_btn_b.h = HI ? 184 : 128;
+	g_btn_a.x = g_btn_b.x = (W - g_btn_a.w) / 2;
+	g_btn_a.y = HI ? 560 : 430;
+	g_btn_b.y = g_btn_a.y + g_btn_a.h + (HI ? 40 : 26);
 
 	settings_draw(&back_btn);
 
