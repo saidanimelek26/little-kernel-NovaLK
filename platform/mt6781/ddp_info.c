@@ -78,11 +78,10 @@ ddp_module  ddp_modules[DISP_MODULE_NUM] = {
 		{DISP_MODULE_WDMA0,"wdma0",1,NULL},
 		{DISP_MODULE_PWM0,"pwm0",0,NULL},
 		{DISP_MODULE_MIPI0,"mipi0",0,NULL},
-		{DISP_MODULE_DSIDUAL,"dsidual",0,NULL},
-		{DISP_MODULE_DSI1,"dsi1",0,NULL},
-
 		{DISP_MODULE_SPLIT0,"split0",0,NULL},
 		{DISP_MODULE_UNKNOWN,"unknown",0,NULL},
+		{DISP_MODULE_DSI1,"dsi1",0,NULL},
+		{DISP_MODULE_DSIDUAL,"dsidual",0,NULL},
 };
 
 
