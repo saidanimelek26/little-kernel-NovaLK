@@ -62,7 +62,7 @@
 
 #define DISP_REG_DSC_SHADOW			0x0200
 	#define DSC_FORCE_COMMIT		BIT(1)
-	#define DSC_FLD_VER			REG_FLD_MSB_LSB(6, 5)
+	#define DSC_FLD_VER			REG_FLD_MSB_LSB(8, 5)
 
 #endif
 
