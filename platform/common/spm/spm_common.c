@@ -91,30 +91,41 @@ int platform_fdt_spm(void *fdt)
 {
 	int nodeoffset;
 	int offset = 0;
-	uint64_t *addr = NULL;
 	char *name;
-	struct spm_fw_header *header;
+	char *base;
+	char *cur;
+	char *end;
+	struct spm_fw_header hdr;
 	char version[PCM_FIRMWARE_VERSION_SIZE];
 
-	nodeoffset = fdt_path_offset(fdt, "/sleep");
+	nodeoffset = fdt_node_offset_by_compatible(fdt, -1, "mediatek,sleep");
+	if (nodeoffset < 0)
+		nodeoffset = fdt_path_offset(fdt, "/sleep");
 	if (nodeoffset < 0) {
 		dprintf(CRITICAL, "/sleep not found. LINE: %d\n", __LINE__);
-		return 1; /* return 1, if fail */
+		return 1;
 	}
 
 	if (spmfw_base_addr == 0)
-		return 1; /* return 1, if fail */
+		return 1;
 
-	/* Add properties in "/sleep" */
 	name = "spmfw_version";
 
-	addr = (uint64_t *)(uintptr_t)spmfw_base_addr;
-	header = (struct spm_fw_header *)addr;
-	while (is_spmfw_magic(header->magic)) {
+	base = (char *)(uintptr_t)spmfw_base_addr;
+	cur = base;
+	end = base + SPM_MEM_SIZE;
+	while (cur + sizeof(hdr) <= end) {
 		unsigned short firmware_size = 0;
 		char *ptr;
 
-		ptr = (((char *) header) + sizeof(*header));
+		memcpy(&hdr, cur, sizeof(hdr));
+		if (!is_spmfw_magic(hdr.magic))
+			break;
+
+		ptr = cur + sizeof(hdr);
+		if (hdr.size > (unsigned int)(end - ptr))
+			break;
+
 		memcpy(&firmware_size, ptr + offset, 2);
 
 #ifdef SPM_FW_NO_USE_16BYTE
@@ -129,18 +140,21 @@ int platform_fdt_spm(void *fdt)
 		offset += sizeof(struct pcm_desc) - offsetof(struct pcm_desc, size);
 #endif
 
+		if (ptr + offset >= end)
+			break;
+
 		snprintf(version, PCM_FIRMWARE_VERSION_SIZE - 1,
 				"%s", ptr + offset);
+		version[PCM_FIRMWARE_VERSION_SIZE - 1] = '\0';
 
 		dprintf(CRITICAL, "spmfw version: %s\n", version);
 		if (fdt_appendprop_string(fdt, nodeoffset, name, version) != 0)
-			return 1; /* return 1, if fail */
+			return 1;
 
-		/* check next spmfw version */
-		header = (struct spm_fw_header *) (((char *) header) + sizeof(*header) + header->size);
+		cur = ptr + hdr.size;
 		offset = 0;
 	}
-	return 0; /* return 0, if success */
+	return 0;
 }
 #endif
 void get_spmfw_version(char *part_name, char *img_name, char *buf, int *wp)
