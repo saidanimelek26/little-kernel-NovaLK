@@ -247,7 +247,7 @@ static unsigned long const DSI_REG_BASE[2] = {DISPSYS_DSI0_BASE, DISPSYS_DSI1_BA
 #define DSI_CPHY_CON0_CPHY_EN                                 REG_FLD_MSB_LSB(0, 0)
 
 
-#define DISP_REG_DSI_VM_CMD_CON              (0x130UL)
+#define DISP_REG_DSI_VM_CMD_CON              (0x200UL)
 #define DSI_VM_CMD_CON_FLD_CM_DATA_1                           REG_FLD_MSB_LSB(31, 24)
 #define DSI_VM_CMD_CON_FLD_CM_DATA_0                           REG_FLD_MSB_LSB(23, 16)
 #define DSI_VM_CMD_CON_FLD_CM_DATA_ID                          REG_FLD_MSB_LSB(15, 8)
@@ -259,10 +259,10 @@ static unsigned long const DSI_REG_BASE[2] = {DISPSYS_DSI0_BASE, DISPSYS_DSI1_BA
 #define DSI_VM_CMD_CON_FLD_VM_CMD_EN                           REG_FLD_MSB_LSB(0, 0)
 
 
-#define DISP_REG_DSI_VM_CMD_DATA0            (0x134UL)
-#define DISP_REG_DSI_VM_CMD_DATA4            (0x138UL)
-#define DISP_REG_DSI_VM_CMD_DATA8            (0x13CUL)
-#define DISP_REG_DSI_VM_CMD_DATAC            (0x140UL)
+#define DISP_REG_DSI_VM_CMD_DATA0            (0x208UL)
+#define DISP_REG_DSI_VM_CMD_DATA4            (0x20CUL)
+#define DISP_REG_DSI_VM_CMD_DATA8            (0x210UL)
+#define DISP_REG_DSI_VM_CMD_DATAC            (0x214UL)
 #define DISP_REG_DSI_CKSM_OUT                (0x144UL)
 #define DISP_REG_DSI_STATE_DBG0              (0x148UL)
 #define DISP_REG_DSI_STATE_DBG1              (0x14CUL)
@@ -286,10 +286,10 @@ static unsigned long const DSI_REG_BASE[2] = {DISPSYS_DSI0_BASE, DISPSYS_DSI1_BA
 	#define DSI_SELF_PAT_G                         		REG_FLD_MSB_LSB(11, 0)
 	#define DSI_SELF_PAT_B                         		REG_FLD_MSB_LSB(27, 16)
 
-#define DISP_REG_DSI_VM_CMD_DATA10           (0x180UL)
-#define DISP_REG_DSI_VM_CMD_DATA14           (0x184UL)
-#define DISP_REG_DSI_VM_CMD_DATA18           (0x188UL)
-#define DISP_REG_DSI_VM_CMD_DATA1C           (0x18CUL)
+#define DISP_REG_DSI_VM_CMD_DATA10           (0x218UL)
+#define DISP_REG_DSI_VM_CMD_DATA14           (0x21CUL)
+#define DISP_REG_DSI_VM_CMD_DATA18           (0x220UL)
+#define DISP_REG_DSI_VM_CMD_DATA1C           (0x224UL)
 #define DISP_REG_DSI_SHADOW_DEBUG            (0x190UL)
 #define DSI_SHADOW_DEBUG_FLD_READ_WORKING                      REG_FLD_MSB_LSB(2, 2)
 #define DSI_SHADOW_DEBUG_FLD_BYPASS_SHADOW                     REG_FLD_MSB_LSB(1, 1)

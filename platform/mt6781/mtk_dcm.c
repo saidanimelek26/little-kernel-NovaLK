@@ -90,9 +90,7 @@
 static short dcm_initiated;
 
 static unsigned int all_dcm_type = (ARMCORE_DCM_TYPE | MCUSYS_DCM_TYPE
-				    | STALL_DCM_TYPE | INFRA_DCM_TYPE
-				    | DDRPHY_DCM_TYPE | EMI_DCM_TYPE
-				    | DRAMC_DCM_TYPE);
+				    | STALL_DCM_TYPE | INFRA_DCM_TYPE);
 
 static unsigned int init_dcm_type = (ARMCORE_DCM_TYPE | MCUSYS_DCM_TYPE
 				     | STALL_DCM_TYPE |  INFRA_DCM_TYPE);
@@ -125,9 +123,9 @@ int dcm_infra(ENUM_INFRA_DCM on)
 {
 	dcm_infracfg_ao_infra_bus(on);
 	dcm_infracfg_ao_peri_bus(on);
-
 	dcm_infracfg_ao_audio_bus(on);
 	dcm_infracfg_ao_icusb_bus(on);
+	dcm_infracfg_ao_p2p_rx_clk(on);
 
 	return 0;
 }
@@ -142,7 +140,6 @@ int dcm_armcore(ENUM_ARMCORE_DCM mode)
 	dcm_mp_cpusys_top_bus_pll_div_dcm(mode);
 	dcm_mp_cpusys_top_cpu_pll_div_0_dcm(mode);
 	dcm_mp_cpusys_top_cpu_pll_div_1_dcm(mode);
-	dcm_mp_cpusys_top_cpu_pll_div_2_dcm(mode);
 
 	return 0;
 }
@@ -201,23 +198,16 @@ int dcm_rgu(ENUM_RGU_DCM on)
 
 int dcm_dramc_ao(ENUM_DRAMC_AO_DCM on)
 {
-	dcm_dramc_ch0_top1_dramc_dcm(on);
-	dcm_dramc_ch1_top1_dramc_dcm(on);
 	return 0;
 }
 
 int dcm_ddrphy(ENUM_DDRPHY_DCM on)
 {
-	dcm_dramc_ch0_top0_ddrphy(on);
-	dcm_dramc_ch1_top0_ddrphy(on);
 	return 0;
 }
 
 int dcm_emi(ENUM_EMI_DCM on)
 {
-	dcm_emi_emi_dcm(on);
-	dcm_chn0_emi_emi_dcm(on);
-	dcm_chn1_emi_emi_dcm(on);
 	return 0;
 }
 
@@ -568,38 +558,20 @@ void dcm_dump_state(int type)
 void dcm_dump_regs(void)
 {
 	dcm_info("\n******** dcm dump register *********\n");
-	REG_DUMP(CPU_PLLDIV_CFG0);
-	REG_DUMP(CPU_PLLDIV_CFG1);
-	REG_DUMP(CPU_PLLDIV_CFG2);
-	REG_DUMP(BUS_PLLDIV_CFG);
-	REG_DUMP(MCSI_CFG2);
-	REG_DUMP(MCSI_DCM0);
-	REG_DUMP(MP_ADB_DCM_CFG4);
-	REG_DUMP(MP_MISC_DCM_CFG0);
-	REG_DUMP(MCUSYS_DCM_CFG0);
-	REG_DUMP(EMI_WFIFO);
-	REG_DUMP(MP0_DCM_CFG0);
-	REG_DUMP(MP0_DCM_CFG7);
+	REG_DUMP(MP_CPUSYS_TOP_CPU_PLLDIV_CFG0);
+	REG_DUMP(MP_CPUSYS_TOP_CPU_PLLDIV_CFG1);
+	REG_DUMP(MP_CPUSYS_TOP_BUS_PLLDIV_CFG);
+	REG_DUMP(MP_CPUSYS_TOP_MCSI_CFG2);
+	REG_DUMP(MP_CPUSYS_TOP_MCSIC_DCM0);
+	REG_DUMP(MP_CPUSYS_TOP_MP_ADB_DCM_CFG4);
+	REG_DUMP(MP_CPUSYS_TOP_MP_MISC_DCM_CFG0);
+	REG_DUMP(MP_CPUSYS_TOP_MCUSYS_DCM_CFG0);
+	REG_DUMP(CPCCFG_REG_EMI_WFIFO);
+	REG_DUMP(MP_CPUSYS_TOP_MP0_DCM_CFG0);
+	REG_DUMP(MP_CPUSYS_TOP_MP0_DCM_CFG7);
 	REG_DUMP(INFRA_BUS_DCM_CTRL);
 	REG_DUMP(PERI_BUS_DCM_CTRL);
-	REG_DUMP(MEM_DCM_CTRL);
-	REG_DUMP(DFS_MEM_DCM_CTRL);
-	/*REG_DUMP(PMIC_WRAP_DCM_EN);*/
-	REG_DUMP(EMI_CONM);
-	REG_DUMP(EMI_CONN);
-	REG_DUMP(DRAMC_CH0_TOP0_MISC_CG_CTRL0);
-	REG_DUMP(DRAMC_CH0_TOP0_MISC_CG_CTRL2);
-	REG_DUMP(DRAMC_CH0_TOP0_MISC_CTRL3);
-	REG_DUMP(DRAMC_CH0_TOP1_DRAMC_PD_CTRL);
-	REG_DUMP(DRAMC_CH0_TOP1_CLKAR);
-	REG_DUMP(CHN0_EMI_CHN_EMI_CONB);
-	REG_DUMP(DRAMC_CH1_TOP0_MISC_CG_CTRL0);
-	REG_DUMP(DRAMC_CH1_TOP0_MISC_CG_CTRL2);
-	REG_DUMP(DRAMC_CH1_TOP0_MISC_CTRL3);
-	REG_DUMP(DRAMC_CH1_TOP1_DRAMC_PD_CTRL);
-	REG_DUMP(DRAMC_CH1_TOP1_CLKAR);
-	REG_DUMP(CHN1_EMI_CHN_EMI_CONB);
-
+	REG_DUMP(P2P_RX_CLK_ON);
 }
 
 static int mt_dcm_dts_map(void)

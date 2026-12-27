@@ -181,7 +181,7 @@ typedef void * cmdqRecHandle;
 #define DISP_AAL_SIZE                           (DISPSYS_AAL_BASE + 0x030)
 #define SIZE_FLD_HSIZE                          REG_FLD(13, 16)
 #define SIZE_FLD_VSIZE                          REG_FLD(13, 0)
-#define DISP_REG_AAL_SHADOW_CTRL		(DISPSYS_AAL_BASE + 0x0B0)
+#define DISP_REG_AAL_SHADOW_CTRL		(DISPSYS_AAL_BASE + 0x0F0)
 #define FLD_AAL_BYPASS_SHADOW			REG_FLD(1, 0)
 #define FLD_AAL_READ_WRK_REG			REG_FLD(1, 2)
 

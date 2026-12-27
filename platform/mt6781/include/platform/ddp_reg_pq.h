@@ -47,7 +47,7 @@
 #define DISP_AAL_OUT_CNT                        (DISPSYS_AAL_BASE + 0x028)
 #define DISP_AAL_CHKSUM                         (DISPSYS_AAL_BASE + 0x02c)
 #define DISP_AAL_SIZE                           (DISPSYS_AAL_BASE + 0x030)
-#define DISP_AAL_SHADOW_CTL                     (DISPSYS_AAL_BASE + 0x0B0)
+#define DISP_AAL_SHADOW_CTL                     (DISPSYS_AAL_BASE + 0x0F0)
 #define DISP_AAL_DUMMY_REG                      (DISPSYS_AAL_BASE + 0x0c0)
 #define DISP_AAL_MAX_HIST_CONFIG_00             (DISPSYS_AAL_BASE + 0x204)
 #define DISP_AAL_CABC_00                        (DISPSYS_AAL_BASE + 0x20c)

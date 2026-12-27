@@ -194,10 +194,10 @@ struct mipitx_impedance{
 t_dsi_context _dsi_context[DSI_INTERFACE_NUM];
 static struct DSI_REGS* const DSI_REG[2] = {(struct DSI_REGS*)(DISPSYS_DSI0_BASE), (struct DSI_REGS*)(DISPSYS_DSI1_BASE)};
 static unsigned long const DSI_PHY_REG[2] = {(unsigned long)(DISPSYS_MIPITX0_BASE), (unsigned long)(DISPSYS_MIPITX1_BASE)};
-static struct DSI_CMDQ_REGS* const DSI_CMDQ_REG[2] = {(struct DSI_CMDQ_REGS*)(DISPSYS_DSI0_BASE+0x200), (struct DSI_CMDQ_REGS*)(DISPSYS_DSI1_BASE+0x200)};
-static struct DSI_CMDQ_REGS_TYPE* const DSI_CMDQ_REG_TYPE[2] = {(struct DSI_CMDQ_REGS_TYPE*)(DISPSYS_DSI0_BASE+0x200), (struct DSI_CMDQ_REGS_TYPE*)(DISPSYS_DSI1_BASE+0x200)};
+static struct DSI_CMDQ_REGS* const DSI_CMDQ_REG[2] = {(struct DSI_CMDQ_REGS*)(DISPSYS_DSI0_BASE+0xD00), (struct DSI_CMDQ_REGS*)(DISPSYS_DSI1_BASE+0xD00)};
+static struct DSI_CMDQ_REGS_TYPE* const DSI_CMDQ_REG_TYPE[2] = {(struct DSI_CMDQ_REGS_TYPE*)(DISPSYS_DSI0_BASE+0xD00), (struct DSI_CMDQ_REGS_TYPE*)(DISPSYS_DSI1_BASE+0xD00)};
 
-static struct DSI_VM_CMDQ_REGS* const DSI_VM_CMD_REG[2] = {(struct DSI_VM_CMDQ_REGS*)(DISPSYS_DSI0_BASE + 0x134),(struct DSI_VM_CMDQ_REGS*)(DISPSYS_DSI1_BASE + 0x134)};
+static struct DSI_VM_CMDQ_REGS* const DSI_VM_CMD_REG[2] = {(struct DSI_VM_CMDQ_REGS*)(DISPSYS_DSI0_BASE + 0x208),(struct DSI_VM_CMDQ_REGS*)(DISPSYS_DSI1_BASE + 0x208)};
 static const LCM_UTIL_FUNCS lcm_utils_dsi0;
 static const LCM_UTIL_FUNCS lcm_utils_dsi1;
 static const LCM_UTIL_FUNCS lcm_utils_dsidual;
@@ -663,10 +663,10 @@ enum DSI_STATUS DSI_DumpRegisters(DISP_MODULE_ENUM module, int level)
 			DDPDUMP("- DSI%d CMD REGS -\n", i);
 			for (k = 0; k < 32; k += 16) { /* only dump first 32 bytes cmd */
 				DDPDUMP("0x%04x: 0x%08x 0x%08x 0x%08x 0x%08x\n", k,
-					INREG32((dsi_base_addr + 0x200 + k)),
-					INREG32((dsi_base_addr + 0x200 + k + 0x4)),
-					INREG32((dsi_base_addr + 0x200 + k + 0x8)),
-					INREG32((dsi_base_addr + 0x200 + k + 0xc)));
+					INREG32((dsi_base_addr + 0xD00 + k)),
+					INREG32((dsi_base_addr + 0xD00 + k + 0x4)),
+					INREG32((dsi_base_addr + 0xD00 + k + 0x8)),
+					INREG32((dsi_base_addr + 0xD00 + k + 0xc)));
 			}
 
 #ifndef MACH_FPGA
@@ -2968,7 +2968,8 @@ void DSI_set_cmdq_V2(DISP_MODULE_ENUM module, void* cmdq, unsigned cmd, unsigned
 			struct DSI_VM_CMD_CON_REG vm_cmdq;
 			memset(&vm_cmdq,0,sizeof(struct DSI_VM_CMD_CON_REG));
 
-			DSI_READREG32(struct DSI_VM_CMD_CON_REG *, &vm_cmdq,&DSI_REG[d]->DSI_VM_CMD_CON);
+			DSI_READREG32(struct DSI_VM_CMD_CON_REG *, &vm_cmdq,
+				(struct DSI_VM_CMD_CON_REG *)(DSI_REG_BASE[d] + DISP_REG_DSI_VM_CMD_CON));
 			if (cmd < 0xB0) {
 				if (count > 1) {
 					vm_cmdq.LONG_PKT = 1;
@@ -3297,7 +3298,8 @@ void DSI_set_cmdq_V4(DISP_MODULE_ENUM module, void* cmdq,
 			struct DSI_VM_CMD_CON_REG vm_cmdq;
 			memset(&vm_cmdq,0,sizeof(struct DSI_VM_CMD_CON_REG));
 
-			DSI_READREG32(struct DSI_VM_CMD_CON_REG *, &vm_cmdq,&DSI_REG[d]->DSI_VM_CMD_CON);
+			DSI_READREG32(struct DSI_VM_CMD_CON_REG *, &vm_cmdq,
+				(struct DSI_VM_CMD_CON_REG *)(DSI_REG_BASE[d] + DISP_REG_DSI_VM_CMD_CON));
 			if (cmd < 0xB0) {
 				if (count > 1) {
 					vm_cmdq.LONG_PKT = 1;
@@ -3559,7 +3561,7 @@ void DSI_set_cmdq(DISP_MODULE_ENUM module, void* cmdq, unsigned int *pdata, unsi
 			DSI_OUTREG32(cmdq, DSI_REG_BASE[i] + DISP_REG_DSI_CMDQ_CON, queue_size);
 
 			for (j = 0; j < queue_size; j++)
-				dprintf(INFO,"[DISP] - kernel - DSI_set_cmdq. DSI_CMDQ+%04x : 0x%08x\n", j*4, INREG32(DSI0_BASE + 0x200 + j*4));
+				dprintf(INFO,"[DISP] - kernel - DSI_set_cmdq. DSI_CMDQ+%04x : 0x%08x\n", j*4, INREG32(DSI0_BASE + 0xD00 + j*4));
 
 		}
 	}

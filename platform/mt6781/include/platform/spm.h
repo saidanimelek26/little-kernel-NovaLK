@@ -42,14 +42,13 @@
 
 #define SPM_REG(offset)		(SPM_BASE + offset)
 #define POWERON_CONFIG_EN	SPM_REG(0x000)
-#define PWR_STATUS		SPM_REG(0x180)
-#define PWR_STATUS_2ND		SPM_REG(0x184)
+#define PWR_STATUS		SPM_REG(0x16C)
+#define PWR_STATUS_2ND		SPM_REG(0x170)
 
-#define DIS_PWR_CON		SPM_REG(0x30C)
+#define MD1_PWR_CON		SPM_REG(0x300)
 #define AUDIO_PWR_CON		SPM_REG(0x314)
-#define MD1_PWR_CON		SPM_REG(0x320)
-#define MD_SRAM_ISO_CON		SPM_REG(0x394)
-#define MD_EXTRA_PWR_CON	SPM_REG(0x398)
+#define DIS_PWR_CON		SPM_REG(0x354)
+#define MD_EXT_BUCK_ISO_CON	SPM_REG(0x398)
 
 
 
@@ -105,26 +104,18 @@
 
 
 
-#define DIS_PROT_STEP1_0_MASK            ((0x1 << 19) \
-					  |(0x1 << 20) \
-					  |(0x1 << 30) \
-					  |(0x1 << 31))
-#define DIS_PROT_STEP1_0_ACK_MASK        ((0x1 << 19) \
-					  |(0x1 << 20) \
-					  |(0x1 << 30) \
-					  |(0x1 << 31))
-#define DIS_PROT_STEP2_0_MASK            ((0x1 << 16) \
-					  |(0x1 << 17))
-#define DIS_PROT_STEP2_0_ACK_MASK        ((0x1 << 16) \
-					  |(0x1 << 17))
-#define DIS_PROT_STEP3_0_MASK            ((0x1 << 10) \
+#define DIS_PROT_STEP1_0_MASK            ((0x1 << 11) \
+					  |(0x1 << 12))
+#define DIS_PROT_STEP1_0_ACK_MASK        ((0x1 << 11) \
+					  |(0x1 << 12))
+#define DIS_PROT_STEP2_0_MASK            ((0x1 << 1) \
+					  |(0x1 << 2) \
+					  |(0x1 << 10) \
 					  |(0x1 << 11))
-#define DIS_PROT_STEP3_0_ACK_MASK        ((0x1 << 10) \
+#define DIS_PROT_STEP2_0_ACK_MASK        ((0x1 << 1) \
+					  |(0x1 << 2) \
+					  |(0x1 << 10) \
 					  |(0x1 << 11))
-#define DIS_PROT_STEP4_0_MASK            ((0x1 << 1) \
-					  |(0x1 << 2))
-#define DIS_PROT_STEP4_0_ACK_MASK        ((0x1 << 1) \
-					  |(0x1 << 2))
 
 
 
@@ -138,7 +129,7 @@
 
 /* Define MTCMOS Power Status Mask */
 #define MD1_PWR_STA_MASK                 (0x1 << 0)
-#define DIS_PWR_STA_MASK                 (0x1 << 5)
+#define DIS_PWR_STA_MASK                 (0x1 << 21)
 
 #define STA_POWER_DOWN  0
 #define STA_POWER_ON    1

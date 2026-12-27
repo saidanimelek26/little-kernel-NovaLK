@@ -34,9 +34,11 @@
 #include "platform/mt_typedefs.h"
 #include "platform/spm.h"
 
-#define SMI_LARB0_ADDR 0x14017000
-#define SMI_COMMON_ADDR 0x14019000
-#define SMI_MMSYS_ADDR 0x14000000
+#include "platform/mt_reg_base.h"
+
+#define SMI_LARB0_ADDR SMI_LARB0_BASE
+#define SMI_COMMON_ADDR SMI_COMMON_BASE
+#define SMI_MMSYS_ADDR MMSYS_CONFIG_BASE
 
 #define SMI_DEBUG_LEVEL 1
 #define SMIMSG(fmt, args...) dprintf(INFO, "[SMI]"fmt, ##args)
