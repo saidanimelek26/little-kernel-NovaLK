@@ -79,6 +79,7 @@ void*  mt_get_logo_db_addr(void);
 void*  mt_get_logo_db_addr_pa(void);
 void   mt_free_logo_from_mblock(void)__attribute__((weak));
 void*  mt_get_fb_addr(void);
+UINT32 mt_disp_fb_pa_of(void *va);
 void*  mt_get_fb_buf(void);
 UINT32 mt_get_fb_size(void);
 void*  mt_get_tempfb_addr(void);
@@ -96,6 +97,7 @@ void mt_disp_draw_prog_bar(DISP_PROG_BAR_DIRECT direct,
 extern UINT32 DISP_GetScreenWidth(void);
 extern UINT32 DISP_GetScreenHeight(void);
 void mt_disp_config_fb_layer_by_index(UINT32 index, UINT32 en);
+void mt_disp_config_fb_layer(UINT32 addr, bool en);
 #ifdef __cplusplus
 }
 #endif

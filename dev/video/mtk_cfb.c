@@ -1172,6 +1172,8 @@ void video_flush_region(int y, int height)
 
 	if (!novalk_disp_primed || !primary_display_is_video_mode()) {
 		mt_disp_update(0, 0, CFG_DISPLAY_WIDTH, CFG_DISPLAY_HEIGHT);
+		mt_disp_config_fb_layer(mt_disp_fb_pa_of(cfb_fb_addrs), TRUE);
+		mt_disp_update(0, 0, CFG_DISPLAY_WIDTH, CFG_DISPLAY_HEIGHT);
 		novalk_disp_primed = 1;
 		return;
 	}
@@ -1196,6 +1198,8 @@ void video_refresh(void)
 		return;
 
 	if (!novalk_disp_primed || !primary_display_is_video_mode()) {
+		mt_disp_update(0, 0, CFG_DISPLAY_WIDTH, CFG_DISPLAY_HEIGHT);
+		mt_disp_config_fb_layer(mt_disp_fb_pa_of(cfb_fb_addrs), TRUE);
 		mt_disp_update(0, 0, CFG_DISPLAY_WIDTH, CFG_DISPLAY_HEIGHT);
 		novalk_disp_primed = 1;
 		return;

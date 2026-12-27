@@ -537,6 +537,11 @@ void* mt_get_fb_addr(void)
 	return (void*)((UINT32)fb_addr + fb_offset_logo * fb_size);
 }
 
+UINT32 mt_disp_fb_pa_of(void *va)
+{
+	return fb_addr_pa + ((UINT32)va - (UINT32)fb_addr);
+}
+
 void* mt_get_fb_buf(void)
 {
 	fb_isdirty = 1;

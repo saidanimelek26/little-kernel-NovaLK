@@ -26,6 +26,7 @@
 #include <target/cust_key.h>
 #include <video.h>
 #include <boot_menu.h>
+#include <log_store_lk.h>
 #ifdef MTK_TPD_SUPPORT
 #include <dev/tpd.h>
 #include <target/cust_tpd.h>
@@ -311,6 +312,8 @@ void boot_menu_select(void)
 
 	if (gfx_init(1) != 0)
 		return;
+
+	save_pllk_log();
 
 	novalk_lock_gate(g_touch_ok);
 
