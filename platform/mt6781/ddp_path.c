@@ -1182,6 +1182,7 @@ int ddp_path_top_clock_on(void)
 	spm_mtcmos_ctrl_dis(1);
 	ddp_enable_module_clock(DISP_MODULE_SMI_COMMON);
 	ddp_enable_module_clock(DISP_MODULE_SMI_LARB0);
+	ddp_enable_module_clock(DISP_MODULE_SMI_LARB1);
 
 	DDPMSG("ddp CG0:%x CG1:%x\n", DISP_REG_GET(DISP_REG_CONFIG_MMSYS_CG_CON0),
 		DISP_REG_GET(DISP_REG_CONFIG_MMSYS_CG_CON1));
@@ -1192,7 +1193,7 @@ int ddp_path_top_clock_on(void)
 		   DISP_REG_GET(DISP_REG_CONFIG_MMSYS_CG_CON1),
 		   DISP_REG_GET(DISP_REG_CONFIG_MMSYS_CG_CON2));
 
-	DISP_REG_SET(NULL, DISP_REG_CONFIG_MMSYS_CG_CLR0, 0xFFFFFFFF);
+	DISP_REG_SET(NULL, DISP_REG_CONFIG_MMSYS_CG_CLR0, 0x014B7F9F);
 	DISP_REG_SET(NULL, DISP_REG_CONFIG_MMSYS_CG_CLR1, 0xFFFFFFFF);
 	DISP_REG_SET(NULL, DISP_REG_CONFIG_MMSYS_CG_CLR2, 0xFFFFFFFF);
 	/*DISP_REG_SET(NULL, DISP_REG_CONFIG_MMSYS_CG_CLR2, 0xFFFFFFFF);*/
@@ -1220,6 +1221,7 @@ int ddp_path_top_clock_off(void)
 {
 	DDPMSG("ddp path top clock off\n");
 	ddp_disable_module_clock(DISP_MODULE_SMI_LARB0);
+	ddp_disable_module_clock(DISP_MODULE_SMI_LARB1);
 	ddp_disable_module_clock(DISP_MODULE_SMI_COMMON);
 	DDPMSG("ddp CG0:%x CG1:%x\n", DISP_REG_GET(DISP_REG_CONFIG_MMSYS_CG_CON0),
 		DISP_REG_GET(DISP_REG_CONFIG_MMSYS_CG_CON1));
