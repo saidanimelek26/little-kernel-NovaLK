@@ -82,6 +82,9 @@ int dsc_config(DISP_MODULE_ENUM module, disp_ddp_path_config *pConfig,
 	LCM_DSI_PARAMS *dsi = &pConfig->dsi_config;
 	LCM_DSC_CONFIG_PARAMS *params = &dsi->dsc_params;
 
+	if (!pConfig->dst_dirty)
+		return 0;
+
 	if (dsi->dsc_enable == 0) {
 		DISP_REG_SET_FIELD(handle, CON_FLD_DSC_EN,
 			base + DISP_REG_DSC_CON, 0x1);
