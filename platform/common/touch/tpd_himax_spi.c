@@ -60,6 +60,8 @@
 #include <platform/mt_gpio.h>
 #include <platform/timer.h>
 #include <spi.h>
+#include <libfdt.h>
+#include <lk_builtin_dtb.h>
 #include "tpd_himax.h"
 
 /* ------------------------------------------------------------------ */
@@ -78,6 +80,12 @@
 
 #define HIMAX_SPI_RST_GPIO	GPIO178
 #define HIMAX_SPI_INT_GPIO	GPIO0
+
+/* Wiring of the board under probe: SPI2/GPIO178 on 20701,
+ * SPI3/GPIO174 on the other k65 boards.  Set per attempt below. */
+static u32 himax_spi_reg_base = HIMAX_SPI_REG_BASE;
+static int himax_spi_rst_gpio = HIMAX_SPI_RST_GPIO;
+static u32 himax_spi_cg_bit = (1u << 9);	/* SPI2 in INFRA CG2 */
 
 /* SPI2 gate in the infra clock gating block (INFRA_PDN, bit 9). */
 #define HIMAX_INFRA_CG2_CLR	((volatile unsigned int *)0x100010A8)
@@ -443,13 +451,21 @@ static void himax_spi_pads_init(void)
 	 * Make sure the SPI2 block is clocked.  Writing the clear register is
 	 * idempotent: it only ungates the bit.
 	 */
-	mt_reg_sync_writel(HIMAX_INFRA_CG2_SPI2, HIMAX_INFRA_CG2_CLR);
+	mt_reg_sync_writel(himax_spi_cg_bit, HIMAX_INFRA_CG2_CLR);
 
-	/* ctp_ts_spi_mode: all four signals on function 2 (SPI2). */
-	mt_set_gpio_mode(GPIO17, GPIO_MODE_02);	/* SPI2_MO  */
-	mt_set_gpio_mode(GPIO18, GPIO_MODE_02);	/* SPI2_CLK */
-	mt_set_gpio_mode(GPIO19, GPIO_MODE_02);	/* SPI2_MI  */
-	mt_set_gpio_mode(GPIO20, GPIO_MODE_02);	/* SPI2_CSB */
+	if (himax_spi_reg_base == 0x11013000) {
+		/* ctp_himax_spi_mode: SPI3 signals on function 1. */
+		mt_set_gpio_mode(GPIO21, GPIO_MODE_01);	/* SPI3_MI  */
+		mt_set_gpio_mode(GPIO22, GPIO_MODE_01);	/* SPI3_CSB */
+		mt_set_gpio_mode(GPIO23, GPIO_MODE_01);	/* SPI3_MO  */
+		mt_set_gpio_mode(GPIO24, GPIO_MODE_01);	/* SPI3_CLK */
+	} else {
+		/* ctp_ts_spi_mode: all four signals on function 2 (SPI2). */
+		mt_set_gpio_mode(GPIO17, GPIO_MODE_02);	/* SPI2_MO  */
+		mt_set_gpio_mode(GPIO18, GPIO_MODE_02);	/* SPI2_CLK */
+		mt_set_gpio_mode(GPIO19, GPIO_MODE_02);	/* SPI2_MI  */
+		mt_set_gpio_mode(GPIO20, GPIO_MODE_02);	/* SPI2_CSB */
+	}
 
 	/* IRQ line: input with pull-up, only sampled for diagnostics. */
 	mt_set_gpio_mode(HIMAX_SPI_INT_GPIO, GPIO_MODE_00);
@@ -460,12 +476,12 @@ static void himax_spi_pads_init(void)
 
 static void himax_hw_reset(void)
 {
-	mt_set_gpio_mode(HIMAX_SPI_RST_GPIO, GPIO_MODE_00);
-	mt_set_gpio_dir(HIMAX_SPI_RST_GPIO, GPIO_DIR_OUT);
+	mt_set_gpio_mode(himax_spi_rst_gpio, GPIO_MODE_00);
+	mt_set_gpio_dir(himax_spi_rst_gpio, GPIO_DIR_OUT);
 
-	mt_set_gpio_out(HIMAX_SPI_RST_GPIO, GPIO_OUT_ZERO);
+	mt_set_gpio_out(himax_spi_rst_gpio, GPIO_OUT_ZERO);
 	mdelay(HIMAX_RST_LOW_MS);
-	mt_set_gpio_out(HIMAX_SPI_RST_GPIO, GPIO_OUT_ONE);
+	mt_set_gpio_out(himax_spi_rst_gpio, GPIO_OUT_ONE);
 	mdelay(HIMAX_RST_HIGH_MS);
 }
 
@@ -989,11 +1005,17 @@ static int himax_fw_download(void)
 /* Probe                                                              */
 /* ------------------------------------------------------------------ */
 
-int himax_spi_tpd_probe(u32 *product_id)
+static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
+			       u32 *product_id)
 {
 	struct mtk_spi_bus_config cfg;
 	int attempt;
 	int ret;
+
+	himax_spi_reg_base = base;
+	himax_spi_rst_gpio = rst_gpio;
+	himax_spi_cg_bit = cg_bit;
+	himax_spi_bus = -1;
 
 	himax_spi_ready = 0;
 	himax_spi_dead = 0;
@@ -1021,7 +1043,7 @@ int himax_spi_tpd_probe(u32 *product_id)
 		 */
 		cfg.msb_first = 1;
 
-		himax_spi_bus = init_spi_bus_by_reg(HIMAX_SPI_REG_BASE,
+		himax_spi_bus = init_spi_bus_by_reg(himax_spi_reg_base,
 						    HIMAX_SPI_PAD_SELECT,
 						    &cfg);
 		if (himax_spi_bus < 0) {
@@ -1089,6 +1111,131 @@ int himax_spi_tpd_probe(u32 *product_id)
 		himax_spi_bus, DIAG.handshake_ok);
 
 	return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Wiring selection                                                   */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Find the touch node in the merged DTB and report the SPI controller
+ * it hangs off plus its reset GPIO.  The node is a child of &spi2
+ * (20701, reset GPIO178) or &spi3 (20379/206A1, reset GPIO174)
+ * depending on the DTBO entry that was loaded, and the property
+ * names differ between the Himax common node and the OPPO node.
+ * Returns 0 when a wiring was found.
+ */
+static int himax_spi_dt_lookup(u32 *base, int *rst_gpio)
+{
+	void *fdt = get_lk_overlayed_dtb();
+	int node = -1;
+	int best_rst = -1;
+	u32 best_base = 0;
+
+	if (!fdt)
+		return -1;
+
+	while ((node = fdt_next_node(fdt, node, NULL)) >= 0) {
+		const char *compat;
+		const void *reg;
+		const void *prop;
+		u32 parent_base = 0;
+		int len = 0;
+		int rst = -1;
+		int parent;
+
+		compat = fdt_getprop(fdt, node, "compatible", NULL);
+		if (!compat)
+			continue;
+		if (!strstr(compat, "himax") && !strstr(compat, "tp_noflash") &&
+		    !strstr(compat, "hx83102") && !strstr(compat, "hx83112"))
+			continue;
+
+		parent = fdt_parent_offset(fdt, node);
+		if (parent < 0)
+			continue;
+		reg = fdt_getprop(fdt, parent, "reg", &len);
+		if (!reg || len < (int)sizeof(u32))
+			continue;
+		/* SPI nodes use #address-cells = 2: <0 base size>. */
+		if (len >= 2 * (int)sizeof(u32))
+			parent_base = fdt32_to_cpu(((const u32 *)reg)[1]);
+		else
+			parent_base = fdt32_to_cpu(*(const u32 *)reg);
+		if (parent_base != 0x11012000 && parent_base != 0x11013000)
+			continue;
+
+		prop = fdt_getprop(fdt, node, "reset-gpio", &len);
+		if (!prop || len < 2 * (int)sizeof(u32))
+			prop = fdt_getprop(fdt, node, "himax,reset-gpio", &len);
+		if (!prop || len < 2 * (int)sizeof(u32))
+			prop = fdt_getprop(fdt, node, "himax,rst-gpio", &len);
+		if (!prop || len < 2 * (int)sizeof(u32))
+			prop = fdt_getprop(fdt, node, "reset-gpios", &len);
+		if (prop && len >= 2 * (int)sizeof(u32))
+			rst = (int)fdt32_to_cpu(((const u32 *)prop)[1]);
+
+		dprintf(CRITICAL, "tpd: DT touch '%s' spi base 0x%x rst %d\n",
+			compat, parent_base, rst);
+		if (best_base == 0 || (best_rst < 0 && rst >= 0)) {
+			best_base = parent_base;
+			best_rst = rst;
+		}
+		if (rst >= 0)
+			break;
+	}
+
+	if (best_base == 0)
+		return -1;
+	*base = best_base;
+	*rst_gpio = best_rst;
+	return 0;
+}
+
+int himax_spi_tpd_probe(u32 *product_id)
+{
+	struct himax_spi_wiring {
+		u32 base;
+		int rst;
+		u32 cg_bit;
+	} cfg[3];
+	u32 dt_base = 0;
+	int dt_rst = -1;
+	int ncfg = 0;
+	int i, j;
+
+	/* DT-indicated wiring first, then the two known board wirings. */
+	if (himax_spi_dt_lookup(&dt_base, &dt_rst) == 0) {
+		cfg[ncfg].base = dt_base;
+		cfg[ncfg].rst = (dt_rst >= 0) ? dt_rst :
+				(dt_base == 0x11013000 ? GPIO174 : HIMAX_SPI_RST_GPIO);
+		cfg[ncfg].cg_bit = (dt_base == 0x11013000) ? (1u << 10) : (1u << 9);
+		ncfg++;
+	}
+	{
+		static const struct himax_spi_wiring defs[] = {
+			{ 0x11012000, HIMAX_SPI_RST_GPIO, (1u << 9) },
+			{ 0x11013000, GPIO174, (1u << 10) },
+		};
+
+		for (i = 0; i < (int)(sizeof(defs) / sizeof(defs[0])); i++) {
+			for (j = 0; j < ncfg; j++) {
+				if (cfg[j].base == defs[i].base)
+					break;
+			}
+			if (j == ncfg)
+				cfg[ncfg++] = defs[i];
+		}
+	}
+
+	for (i = 0; i < ncfg; i++) {
+		dprintf(CRITICAL, "tpd: try spi base 0x%x rst %d\n",
+			cfg[i].base, cfg[i].rst);
+		if (himax_spi_probe_one(cfg[i].base, cfg[i].rst, cfg[i].cg_bit,
+					product_id) == 0)
+			return 0;
+	}
+	return -1;
 }
 
 /* ------------------------------------------------------------------ */
