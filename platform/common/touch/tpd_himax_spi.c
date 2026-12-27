@@ -84,6 +84,7 @@
 /* Wiring of the board under probe: SPI2/GPIO178 on 20701,
  * SPI3/GPIO174 on the other k65 boards.  Set per attempt below. */
 static u32 himax_spi_reg_base = HIMAX_SPI_REG_BASE;
+static u32 himax_spi_speed_hz = HIMAX_SPI_SPEED_HZ;
 static int himax_spi_rst_gpio = HIMAX_SPI_RST_GPIO;
 static u32 himax_spi_cg_bit = (1u << 9);	/* SPI2 in INFRA CG2 */
 
@@ -204,7 +205,7 @@ static int himax_spi_xfer(u32 len)
 	xfer.tx_buf = himax_spi_tx;
 	xfer.rx_buf = himax_spi_rx;
 	xfer.len = len;
-	xfer.speed_hz = HIMAX_SPI_SPEED_HZ;
+	xfer.speed_hz = himax_spi_speed_hz;
 	xfer.cs_change = 1;	/* frame finished: release CS */
 	xfer.tick_delay = 0;
 
@@ -382,7 +383,7 @@ static int himax_stream_write(u32 addr, const u8 *data, u32 len)
 		xfer.tx_buf = himax_stream;
 		xfer.rx_buf = NULL;
 		xfer.len = total;
-		xfer.speed_hz = HIMAX_SPI_SPEED_HZ;
+		xfer.speed_hz = himax_spi_speed_hz;
 		xfer.cs_change = 1;
 		xfer.tick_delay = 0;
 
@@ -403,7 +404,7 @@ static int himax_stream_write(u32 addr, const u8 *data, u32 len)
 		xfer.tx_buf = himax_stream + off;
 		xfer.rx_buf = NULL;
 		xfer.len = n;
-		xfer.speed_hz = HIMAX_SPI_SPEED_HZ;
+		xfer.speed_hz = himax_spi_speed_hz;
 		xfer.cs_change = (off + n == total) ? 1 : 0;
 		xfer.tick_delay = 0;
 
@@ -507,6 +508,7 @@ static int himax_int_level(void)
 static int himax_interface_on(void)
 {
 	u8 d[4];
+	u8 knock[7];
 	u8 v;
 	u8 r13 = 0;
 	u8 r0d = 0;
@@ -514,6 +516,7 @@ static int himax_interface_on(void)
 
 	if (himax_bus_read(HIMAX_REG_AHB_RDATA, d, 4))
 		return -1;
+	memcpy(knock, himax_spi_rx, 7);	/* raw frame, dumped on failure */
 
 	do {
 		v = 0x31;
@@ -536,6 +539,10 @@ static int himax_interface_on(void)
 		mdelay(1);
 	} while (++cnt < 10);
 
+	dprintf(CRITICAL,
+		"tpd: no echo r13 0x%02x r0d 0x%02x knock %02x %02x %02x %02x %02x %02x %02x\n",
+		r13, r0d, knock[0], knock[1], knock[2], knock[3], knock[4],
+		knock[5], knock[6]);
 	return 1;
 }
 
@@ -1006,7 +1013,7 @@ static int himax_fw_download(void)
 /* ------------------------------------------------------------------ */
 
 static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
-			       u32 *product_id)
+			       int msb_first, u32 speed_hz, u32 *product_id)
 {
 	struct mtk_spi_bus_config cfg;
 	int attempt;
@@ -1015,6 +1022,7 @@ static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
 	himax_spi_reg_base = base;
 	himax_spi_rst_gpio = rst_gpio;
 	himax_spi_cg_bit = cg_bit;
+	himax_spi_speed_hz = speed_hz;
 	himax_spi_bus = -1;
 
 	himax_spi_ready = 0;
@@ -1029,7 +1037,17 @@ static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
 	DIAG.stage = TPD_STAGE_PADS;
 	himax_spi_pads_init();
 
-	if (himax_spi_bus < 0) {
+	{
+		/*
+		 * Reuse the bus slot registered for this controller base:
+		 * with several wirings x electrical variants a fresh
+		 * registration per attempt exhausts the 8 bus slots.
+		 * mtk_spi_init() reapplies mode/bit order on reuse.
+		 */
+		static int cached_bus[2] = { -1, -1 };
+		static u32 cached_base[2];
+		int slot = (himax_spi_reg_base == 0x11013000) ? 1 : 0;
+
 		DIAG.stage = TPD_STAGE_SPI;
 
 		memset(&cfg, 0, sizeof(cfg));
@@ -1041,16 +1059,27 @@ static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
 		 * wire (0xf3 goes out as 0xcf) and leaves the chip unable to
 		 * decode any command.
 		 */
-		cfg.msb_first = 1;
+		cfg.msb_first = msb_first;
 
-		himax_spi_bus = init_spi_bus_by_reg(himax_spi_reg_base,
-						    HIMAX_SPI_PAD_SELECT,
-						    &cfg);
-		if (himax_spi_bus < 0) {
-			dprintf(CRITICAL, "tpd: spi2 registration failed\n");
-			DIAG.err = TPD_ERR_NO_SPI;
-			return -1;
+		if (cached_bus[slot] >= 0 && cached_base[slot] == himax_spi_reg_base) {
+			himax_spi_bus = cached_bus[slot];
+			mtk_spi_init(himax_spi_bus, &cfg);
+		} else {
+			himax_spi_bus = init_spi_bus_by_reg(himax_spi_reg_base,
+							    HIMAX_SPI_PAD_SELECT,
+							    &cfg);
+			if (himax_spi_bus < 0) {
+				dprintf(CRITICAL, "tpd: spi registration failed\n");
+				DIAG.err = TPD_ERR_NO_SPI;
+				return -1;
+			}
+			cached_bus[slot] = himax_spi_bus;
+			cached_base[slot] = himax_spi_reg_base;
 		}
+
+		dprintf(CRITICAL, "tpd: spi cmd 0x%08x msb %d speed %u\n",
+			*(volatile unsigned int *)(himax_spi_reg_base + 0x18),
+			msb_first, speed_hz);
 	}
 
 	for (attempt = 1; attempt <= HIMAX_BRINGUP_TRIES; attempt++) {
@@ -1064,6 +1093,19 @@ static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
 		 */
 		DIAG.stage = TPD_STAGE_RESET;
 		himax_hw_reset();
+
+		if (himax_spi_reg_base == 0x11013000)
+			dprintf(CRITICAL, "tpd: pins21-24 modes %d/%d/%d/%d\n",
+				mt_get_gpio_mode(GPIO21), mt_get_gpio_mode(GPIO22),
+				mt_get_gpio_mode(GPIO23), mt_get_gpio_mode(GPIO24));
+		else
+			dprintf(CRITICAL, "tpd: pins17-20 modes %d/%d/%d/%d\n",
+				mt_get_gpio_mode(GPIO17), mt_get_gpio_mode(GPIO18),
+				mt_get_gpio_mode(GPIO19), mt_get_gpio_mode(GPIO20));
+		dprintf(CRITICAL, "tpd: rst mode %d dir %d in %d int %d\n",
+			mt_get_gpio_mode(himax_spi_rst_gpio),
+			mt_get_gpio_dir(himax_spi_rst_gpio),
+			mt_get_gpio_in(himax_spi_rst_gpio), himax_int_level());
 
 		DIAG.stage = TPD_STAGE_LINK;
 		ret = himax_interface_on();
@@ -1194,15 +1236,28 @@ static int himax_spi_dt_lookup(u32 *base, int *rst_gpio)
 
 int himax_spi_tpd_probe(u32 *product_id)
 {
+	static const struct {
+		int msb_first;
+		u32 speed_hz;
+	} variants[] = {
+		{ 1, 9600000 },
+		{ 1, 1000000 },
+		{ 1, 100000 },
+		{ 0, 1000000 },
+	};
+	static int all_tried;
 	struct himax_spi_wiring {
 		u32 base;
 		int rst;
 		u32 cg_bit;
-	} cfg[3];
+	} cfg[6];
 	u32 dt_base = 0;
 	int dt_rst = -1;
 	int ncfg = 0;
-	int i, j;
+	int i, j, v;
+
+	if (all_tried)
+		return -1;
 
 	/* DT-indicated wiring first, then the two known board wirings. */
 	if (himax_spi_dt_lookup(&dt_base, &dt_rst) == 0) {
@@ -1216,11 +1271,15 @@ int himax_spi_tpd_probe(u32 *product_id)
 		static const struct himax_spi_wiring defs[] = {
 			{ 0x11012000, HIMAX_SPI_RST_GPIO, (1u << 9) },
 			{ 0x11013000, GPIO174, (1u << 10) },
+			/* Crossed pairs, for variants that mix bus and reset. */
+			{ 0x11012000, GPIO174, (1u << 9) },
+			{ 0x11013000, HIMAX_SPI_RST_GPIO, (1u << 10) },
 		};
 
 		for (i = 0; i < (int)(sizeof(defs) / sizeof(defs[0])); i++) {
 			for (j = 0; j < ncfg; j++) {
-				if (cfg[j].base == defs[i].base)
+				if (cfg[j].base == defs[i].base &&
+				    cfg[j].rst == defs[i].rst)
 					break;
 			}
 			if (j == ncfg)
@@ -1229,12 +1288,18 @@ int himax_spi_tpd_probe(u32 *product_id)
 	}
 
 	for (i = 0; i < ncfg; i++) {
-		dprintf(CRITICAL, "tpd: try spi base 0x%x rst %d\n",
-			cfg[i].base, cfg[i].rst);
-		if (himax_spi_probe_one(cfg[i].base, cfg[i].rst, cfg[i].cg_bit,
-					product_id) == 0)
-			return 0;
+		for (v = 0; v < (int)(sizeof(variants) / sizeof(variants[0])); v++) {
+			dprintf(CRITICAL, "tpd: try spi base 0x%x rst %d msb %d speed %u\n",
+				cfg[i].base, cfg[i].rst, variants[v].msb_first,
+				variants[v].speed_hz);
+			if (himax_spi_probe_one(cfg[i].base, cfg[i].rst, cfg[i].cg_bit,
+						variants[v].msb_first,
+						variants[v].speed_hz,
+						product_id) == 0)
+				return 0;
+		}
 	}
+	all_tried = 1;
 	return -1;
 }
 
@@ -1263,7 +1328,7 @@ static int himax_spi_read_event_paused(u8 *ev)
 	xfer.tx_buf = himax_spi_tx;
 	xfer.rx_buf = himax_spi_rx;
 	xfer.len = 32;
-	xfer.speed_hz = HIMAX_SPI_SPEED_HZ;
+	xfer.speed_hz = himax_spi_speed_hz;
 	xfer.cs_change = 0;	/* keep CS asserted */
 	xfer.tick_delay = 0;
 
@@ -1281,7 +1346,7 @@ static int himax_spi_read_event_paused(u8 *ev)
 	xfer.tx_buf = himax_spi_tx;
 	xfer.rx_buf = himax_spi_rx;
 	xfer.len = 27;
-	xfer.speed_hz = HIMAX_SPI_SPEED_HZ;
+	xfer.speed_hz = himax_spi_speed_hz;
 	xfer.cs_change = 1;	/* finish the frame, release CS */
 	xfer.tick_delay = 0;
 
