@@ -934,4 +934,7 @@ typedef struct {
 const LCM_DRIVER *LCM_GetDriver(void);
 unsigned char which_lcd_module_triple(void);
 
+/* gate driver IC type read in lcm_init_power: 0x03 = SM5109, 0x33 = OCP2130 */
+extern unsigned char lcm_gate_ic_type;
+
 #endif              /* __LCM_DRV_H__ */

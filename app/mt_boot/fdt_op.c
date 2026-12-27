@@ -93,6 +93,9 @@ void *get_kernel_fdt(void)
 {
 	return g_fdt;
 }
+extern unsigned char lcm_gate_ic_type;
+extern unsigned char himax_bc_reg;
+extern const char *primary_display_get_lcm_name(void);
 /***********************************************************************
 * API to retrieve where dtbo partition from, the name is fallback iterated
 ************************************************************************/
@@ -933,20 +936,29 @@ int32_t prepare_kernel_dtb(void)
 		pal_log_err("CRITICAL: dtb_overlay failed! Touch will not work\n");
 		ret = -2;
 	}
-	/* Hardcoded Bootargs Injection */
+	/* Bootargs injection: panel and gate IC come from the probed
+	 * LCM driver, the rest of the cmdline stays as before. */
 	int chosen_node = fdt_path_offset(get_kernel_fdt(), "/chosen");
 	if (chosen_node >= 0) {
-		const char *my_custom_cmdline =
+		static char my_custom_cmdline[1024];
+		const char *lcm_name = primary_display_get_lcm_name();
+		const char *gateic = (lcm_gate_ic_type == 0x33) ? "OCP2130" : "SM5109";
+		const char *himax_bc = (himax_bc_reg == 0x07) ? "0x07" : "0x04";
+
+		if (lcm_name == NULL)
+			lcm_name = "hx83102d_hlt_psc_hdp_dsi_vdo_lcm";
+		snprintf(my_custom_cmdline, sizeof(my_custom_cmdline),
 			"console=tty0 console=ttyS0,921600n1 vmalloc=400M slub_debug=OFZPU page_owner=on swiotlb=noforce "
 			"androidboot.hardware=mt6765 maxcpus=8 loop.max_part=7 firmware_class.path=/vendor/firmware "
 			"has_battery_removed=0 androidboot.boot_devices=bootdevice,soc/11230000.mmc,11230000.mmc "
 			"ramoops.mem_address=0x47c90000 ramoops.mem_size=0xe0000 ramoops.pmsg_size=0x10000 ramoops.console_size=0x40000 "
 			"bootopt=64S3,32N2,64N2 buildvariant=user root=/dev/ram androidboot.verifiedbootstate=orange "
-			"oppo_boot_mode=0 simcardnum.doublesim=1 lcm=1-hx83102d_hlt_psc_hdp_dsi_vdo_lcm--1-fps=6032 "
+			"oppo_boot_mode=0 simcardnum.doublesim=1 lcm=1-%s--1-fps=6032 "
 			"is_lm3697=1 androidboot.atm=disabled androidboot.meta_log_disable=0 androidboot.prjname=206A1 "
-			"mtk_printk_ctrl.disable_uart=1 lcdgateic=SM5109 himax_bc=0x04 androidboot.serialno=xxx "
+			"mtk_printk_ctrl.disable_uart=1 lcdgateic=%s himax_bc=%s androidboot.serialno=xxx "
 			"ogauge_auth=IKLAO@@FG@ACLBKJDGBLOHOEJIFLBODOMH@EJBOFGMLA@IOKLIHHMFDJBBIDBMJKHAO@CJAMMLM@HFOM "
-			"androidboot.bootreason=reboot gpt=1 usb2jtag_mode=0 androidboot.dtb_idx=0 androidboot.dtbo_idx=0";
+			"androidboot.bootreason=reboot gpt=1 usb2jtag_mode=0 androidboot.dtb_idx=0 androidboot.dtbo_idx=0",
+			lcm_name, gateic, himax_bc);
 		fdt_setprop_string(get_kernel_fdt(), chosen_node, "bootargs", my_custom_cmdline);
 		pal_log_info("[FIX] Hardcoded bootargs injected successfully!\n");
 	} else {

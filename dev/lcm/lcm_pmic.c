@@ -36,6 +36,8 @@
 #ifndef MACH_FPGA
 #include <lcm_pmic.h>
 
+unsigned char lcm_gate_ic_type;
+
 #ifdef MTK_RT5081_PMU_CHARGER_SUPPORT
 #include <cust_i2c.h>
 	#define I2C_PMU_CHANNEL I2C_RT5081_PMU_CHANNEL
