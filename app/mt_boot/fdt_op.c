@@ -1086,9 +1086,12 @@ int32_t parse_dtbo_tbl(struct dt_table_header *dt_tbl_hdr_buffer,
 	}
 	/* traverse end */
 	if (dtbo_entry_idx >= dt_entry_cnt) {
-		dprintf(CRITICAL, "Error: dtbo_entry_idx %d >= num_of_dtbo %d.\n",
-			dtbo_entry_idx, dt_entry_cnt);
-		dprintf(CRITICAL, "Set dtbo_entry_idx to 0 for error handling!\n");
+		if (dt_entry_cnt == 1)
+			dprintf(CRITICAL, "dtbo id %u not found, use the only entry\n",
+				hw_board_idx);
+		else
+			dprintf(CRITICAL, "Error: dtbo_entry_idx %d >= num_of_dtbo %d.\n",
+				dtbo_entry_idx, dt_entry_cnt);
 		dtbo_entry_idx = 0;
 	}
 	set_dtbo_index(dtbo_entry_idx);
