@@ -102,6 +102,11 @@ typedef enum {
 #define MODULE_SW_CG_3_STA              (INFRACFG_AO_BASE + 0x0C8)
 	#define CG_OFFSET                   (27)
 	#define CG_ENABLE                   (1)
+	#define ADSP_CG_MASK                ((1 << 22) | (1 << 23))
+
+#define SPM_ADSP_PWR_CON                (SPM_BASE + 0x3E4)
+	#define ADSP_PWR_BIT                (1 << 4)
+	#define ADSP_SRAM_PDN_BIT           (1 << 8)
 
 #define ADSPPLL_CON0                    (APMIXED_BASE + 0x02B0)
 #define ADSPPLL_CON1                    (APMIXED_BASE + 0x02B4)

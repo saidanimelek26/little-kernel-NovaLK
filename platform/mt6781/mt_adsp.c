@@ -518,9 +518,16 @@ void switch_adsp_power(bool on, bool dormant)
 {
 	dprintf(CRITICAL, "%s on=%d dormant=%d\n", module_prefix, on, dormant);
 	if (on) {
-		DRV_SetReg32(MODULE_SW_CG_3_CLR, (CG_ENABLE << CG_OFFSET));
+		DRV_ClrReg32(SPM_ADSP_PWR_CON, ADSP_PWR_BIT);
+		DRV_ClrReg32(SPM_ADSP_PWR_CON, ADSP_SRAM_PDN_BIT);
+		DRV_WriteReg32(MODULE_SW_CG_3_CLR, (CG_ENABLE << CG_OFFSET));
+		DRV_WriteReg32(MODULE_SW_CG_3_CLR, ADSP_CG_MASK);
 	} else {
-		DRV_SetReg32(MODULE_SW_CG_3_SET, (CG_ENABLE << CG_OFFSET));
+		DRV_WriteReg32(MODULE_SW_CG_3_SET, (CG_ENABLE << CG_OFFSET));
+		if (!dormant) {
+			DRV_SetReg32(SPM_ADSP_PWR_CON, ADSP_SRAM_PDN_BIT);
+			DRV_SetReg32(SPM_ADSP_PWR_CON, ADSP_PWR_BIT);
+		}
 	}
 }
 
