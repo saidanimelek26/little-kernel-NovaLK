@@ -37,7 +37,7 @@
 
 /*platform dependent address*/
 #ifdef MTK_MINIMUM_SCP_DRAM_SIZE
-#define SCP_DRAM_SIZE       0x00400000  // mblock_reserve requires max 4 MB
+#define SCP_DRAM_SIZE       0x00300000
 #else
 #define SCP_DRAM_SIZE       0x00600000  // mblock_reserve requires max 6 MB(1MB platform image, 5MB overlay)
 #endif  // MTK_MINIMUM_SCP_DRAM_SIZE
@@ -46,7 +46,7 @@
 #define DRAM_ADDR_MAX       0x9FFFFFFF  // max address can SCP remap
 #define DRAM_4GB_MAX        0xFFFFFFFF
 #define DRAM_4GB_OFFSET     0x40000000
-#define SCP_EMI_REGION      27
+#define SCP_EMI_REGION      6
 #define ENABLE_SCP_EMI_PROTECTION       (1)
 
 #define SCP_SRAM_BASE            0x10500000
@@ -110,6 +110,8 @@
 #define SCP_CLK_HIGH_CORE_CG     (SCP_CFG_BASE + 0x405C)
 #define CLK_CTRL_L1_SRAM_PD       (SCP_CFG_BASE + 0x4080)
 #define CLK_CTRL_TCM_TAIL_SRAM_PD (SCP_CFG_BASE + 0x4094)
+#define CLK_CTRL_SRAM_PD_EXT0     (SCP_CFG_BASE + 0x40B0)
+#define CLK_CTRL_SRAM_PD_EXT1     (SCP_CFG_BASE + 0x40B4)
 #define L1C_IL1C 0
 #define L1C_DL1C 1
 
@@ -180,9 +182,9 @@
 #define SCP_LOADER_OFFSET           0x0
 #define SCP_LOADER_SIZE             0x400
 #define SCP_FW_OFFSET               0x800
-#define SCP_L1C_OFFSET              0x80000  //fixed offset
+#define SCP_L1C_OFFSET              0x100000
 #define SCP_L1C_SIZE                0x100000 //1MB
-#define SCP_L1C_BACKUO_OFFSET       0x180000 //fixed offset
+#define SCP_L1C_BACKUO_OFFSET       0x200000
 
 /*image name definition*/
 #define LOADER_NAME_SCP_A         "tinysys-loader-CM4_A"
@@ -284,6 +286,7 @@ struct scp_region_info_st {
 	uint32_t Dl1c_con;
 	uint32_t scpctl;
 	uint32_t ap_params_start;
+	char platform[12];
 };
 
 typedef struct {

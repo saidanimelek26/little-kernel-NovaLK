@@ -32,6 +32,7 @@
 #include <stdlib.h>                    /* for atoi() */
 #include <stdint.h>
 #include <string.h>
+#include <ctype.h>
 #include <debug.h>
 #include <platform/mt_gpt.h>              // for get_timer()
 #include <arch/ops.h>                     // for arch_sync_cache_range()
@@ -579,6 +580,18 @@ void set_scp_log_thru_ap_uart(unsigned int en)
 	}
 }
 
+static void scp_set_platform_name(struct scp_region_info_st *info)
+{
+	char name[sizeof(info->platform)];
+	const char *src = PLATFORM;
+	unsigned int i;
+
+	memset(name, 0, sizeof(name));
+	for (i = 0; i < sizeof(name) - 1 && src[i]; i++)
+		name[i] = tolower((unsigned char)src[i]);
+	memcpy(info->platform, name, sizeof(name));
+}
+
 static int verify_load_scp_image(char *part_name, void *addr)
 {
 	int scp_dram_use_size = 0;
@@ -603,6 +616,8 @@ static int verify_load_scp_image(char *part_name, void *addr)
 	DRV_WriteReg32(CLK_CTRL_L1_SRAM_PD, 0);
 	/* TCM_TAIL_SRAM_PD */
 	DRV_WriteReg32(CLK_CTRL_TCM_TAIL_SRAM_PD, 0);
+	DRV_WriteReg32(CLK_CTRL_SRAM_PD_EXT0, 0);
+	DRV_WriteReg32(CLK_CTRL_SRAM_PD_EXT1, 0);
 
 	// step 1: load/verify loader
 	ld_ptr = addr;
@@ -624,6 +639,10 @@ static int verify_load_scp_image(char *part_name, void *addr)
 
 	if (l1c_size > 0) {
 		dprintf(INFO, "[SCP] load_scp_image %s %d bytes\n", L1C_NAME_SCP_A, l1c_size);
+		if (l1c_size > SCP_L1C_SIZE) {
+			dprintf(CRITICAL, "[SCP] %s too large: %d\n", L1C_NAME_SCP_A, l1c_size);
+			return -1;
+		}
 		// step 3.1 backup l1c code
 		l1c_backup_ptr = addr + SCP_L1C_BACKUO_OFFSET;
 		memcpy(l1c_backup_ptr, l1c_ptr, l1c_size);
@@ -684,6 +703,7 @@ static int verify_load_scp_image(char *part_name, void *addr)
 	scp_region_info->Il1c_con = (uint32_t)L1C_SEL(L1C_IL1C)->L1C_CON;
 	scp_region_info->Dl1c_con = (uint32_t)L1C_SEL(L1C_DL1C)->L1C_CON;
 	scp_region_info->scpctl = get_scp_scpctl();
+	scp_set_platform_name(scp_region_info);
 	dprintf(INFO, "scp_region_info->ap_loader_start 0x%x\n", scp_region_info->ap_loader_start);
 	dprintf(INFO, "scp_region_info->ap_loader_size 0x%x\n", scp_region_info->ap_loader_size);
 	dprintf(INFO, "scp_region_info->ap_firmware_start 0x%x\n", scp_region_info->ap_firmware_start);
@@ -695,6 +715,7 @@ static int verify_load_scp_image(char *part_name, void *addr)
 	dprintf(INFO, "scp_region_info->Il1c_con 0x%x\n", scp_region_info->Il1c_con);
 	dprintf(INFO, "scp_region_info->Dl1c_con 0x%x\n", scp_region_info->Dl1c_con);
 	dprintf(INFO, "scp_region_info->scpctl 0x%x\n", scp_region_info->scpctl);
+	dprintf(INFO, "scp_region_info->platform: %s\n", scp_region_info->platform);
 
 	dsb();
 

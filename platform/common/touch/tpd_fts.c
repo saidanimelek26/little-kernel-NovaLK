@@ -4,6 +4,7 @@
 #include <platform/mt_gpio.h>
 #include <platform/mt_i2c.h>
 #include <platform/timer.h>
+#include <platform/mt_gpt.h>
 #include <dev/tpd.h>
 #include <target/cust_tpd.h>
 #include "tpd_fts.h"
@@ -16,6 +17,8 @@
 #define FTS_TOUCH_UP		1
 #define FTS_TOUCH_CONTACT	2
 #define FTS_MAX_ID		10
+#define FTS_STALE_MS		120
+#define FTS_STALE_FORCE_MS	400
 
 extern struct tpd_diag g_tpd_diag;
 
@@ -28,6 +31,16 @@ static int fts_release_hold;
 static int fts_pending_tap;
 static int fts_pend_x;
 static int fts_pend_y;
+static u8 fts_prev[7];
+static int fts_prev_valid;
+static int fts_stale;
+static ulong fts_stale_t0;
+
+static void fts_frame_reset(void)
+{
+	fts_prev_valid = 0;
+	fts_stale = 0;
+}
 
 static int fts_i2c_write_reg(u8 reg, u8 val)
 {
@@ -106,6 +119,7 @@ int fts_tpd_probe(u32 *product_id)
 	fts_last_y = 0;
 	fts_release_hold = 0;
 	fts_pending_tap = 0;
+	fts_frame_reset();
 
 	fts_hw_init();
 
@@ -152,6 +166,8 @@ int fts_tpd_read_event(int *x, int *y)
 	u8 buf[8];
 	u8 point_num, event, point_id;
 	int px, py, dx, dy;
+	int int_high = 1;
+	ulong frozen;
 
 	if (!fts_ready)
 		return -1;
@@ -176,6 +192,7 @@ int fts_tpd_read_event(int *x, int *y)
 
 #ifdef TPD_INT_GPIO
 	g_tpd_diag.int_level = mt_get_gpio_in(TPD_INT_GPIO | 0x80000000);
+	int_high = g_tpd_diag.int_level ? 1 : 0;
 #endif
 
 	if (fts_i2c_read_regs(FTS_REG_TOUCH_DATA, buf, sizeof(buf)) < 0) {
@@ -183,6 +200,7 @@ int fts_tpd_read_event(int *x, int *y)
 		if (fts_last_event != 0xFF)
 			fts_release_hold = 1;
 		fts_last_event = 0xFF;
+		fts_frame_reset();
 		return 0;
 	}
 
@@ -195,6 +213,7 @@ int fts_tpd_read_event(int *x, int *y)
 		if (fts_last_event != 0xFF)
 			fts_release_hold = 1;
 		fts_last_event = 0xFF;
+		fts_frame_reset();
 		return 0;
 	}
 
@@ -206,7 +225,27 @@ int fts_tpd_read_event(int *x, int *y)
 		if (fts_last_event != 0xFF)
 			fts_release_hold = 1;
 		fts_last_event = 0xFF;
+		fts_frame_reset();
 		return 0;
+	}
+
+	if (fts_prev_valid && memcmp(fts_prev, &buf[1], sizeof(fts_prev)) == 0) {
+		frozen = get_timer(fts_stale_t0);
+		if (fts_stale || (int_high && frozen >= FTS_STALE_MS) ||
+		    frozen >= FTS_STALE_FORCE_MS) {
+			fts_stale = 1;
+			fts_last_event = 0xFF;
+			g_tpd_diag.idle_frames++;
+			return 0;
+		}
+	} else {
+		memcpy(fts_prev, &buf[1], sizeof(fts_prev));
+		fts_prev_valid = 1;
+		fts_stale_t0 = get_timer(0);
+		if (fts_stale) {
+			fts_stale = 0;
+			fts_last_event = 0xFF;
+		}
 	}
 
 	px = ((buf[2] & 0x0F) << 8) | buf[3];

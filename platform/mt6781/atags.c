@@ -639,6 +639,7 @@ int dev_info_nr_cpu(void)
 ******************************************************************************/
 int target_fdt_model(void *fdt)
 {
+	unsigned int ext_seg = (get_devinfo_with_index(5) >> 27) & 0x1;
 	unsigned int segment = get_devinfo_with_index(30) & 0xFF;
 	int model_index = 0;
 	const char *model_name[] = {
@@ -660,7 +661,22 @@ int target_fdt_model(void *fdt)
 		""
 	};
 
-	switch (segment) {
+	if (ext_seg) {
+		switch (segment) {
+		case 0x11:
+			model_index = 13;
+			break;
+		case 0x19:
+			model_index = 12;
+			break;
+		case 0x09:
+			model_index = 14;
+			break;
+		default:
+			return -1;
+		}
+	} else {
+		switch (segment) {
 		case 0x80:
 			model_index = 0;
 			break;
@@ -697,18 +713,9 @@ int target_fdt_model(void *fdt)
 		case 0x06:
 			model_index = 11;
 			break;
-		case 0x19:
-			model_index = 12;
-			break;
-		case 0x09:
-			model_index = 14;
-			break;
 		default:
-			if ((get_devinfo_with_index(30) >> 28) == 0)
-				model_index = 13;
-			else
-				return -1;
-			break;
+			return -1;
+		}
 	}
 
 	unsigned int proj_code = get_devinfo_with_index(29) & 0x3FFF;
