@@ -57,7 +57,6 @@ extern ulong get_timer (ulong base);
 /******************************************************************************
 ******************************************************************************/
 extern int mcdi_load_mcupm(void);
-extern void save_pllk_log(void) __attribute__((weak));
 /******************************************************************************
 ******************************************************************************/
 
@@ -188,11 +187,7 @@ static void do_load_images(BOOTMODE mode)
 	*/
 	do_load_scp(mode);
 	do_load_modem(mode);
-	if (save_pllk_log)
-		save_pllk_log();
 	do_load_adsp(mode);
-	if (save_pllk_log)
-		save_pllk_log();
 	do_load_dpm(mode);
 }
 
