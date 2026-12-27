@@ -102,6 +102,8 @@ void leds_battery_medium_charging(void);
 void mt65xx_backlight_on(void);
 void mt65xx_backlight_off(void);
 void mt65xx_backlight_max(void);
+void novalk_backlight_set_percent(int pct);
+int novalk_backlight_get_percent(void);
 void leds_init(void);
 void leds_deinit(void);
 #else
@@ -112,6 +114,8 @@ static void leds_battery_medium_charging(void) {}
 static inline void mt65xx_backlight_on(void) {}
 static void mt65xx_backlight_off(void) {}
 static inline void mt65xx_backlight_max(void) {}
+static inline void novalk_backlight_set_percent(int pct) { (void)pct; }
+static inline int novalk_backlight_get_percent(void) { return 100; }
 static void leds_init(void) {}
 static void leds_deinit(void) {}
 #endif

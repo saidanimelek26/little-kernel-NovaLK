@@ -7,52 +7,39 @@
 * any reproduction, modification, use or disclosure of MediaTek Software,
 * and information contained herein, in whole or in part, shall be strictly prohibited.
 */
-/* MediaTek Inc. (C) 2019. All rights reserved.
-*
-* BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
-* THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
-* RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER ON
-* AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL WARRANTIES,
-* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED WARRANTIES OF
-* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR NONINFRINGEMENT.
-* NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH RESPECT TO THE
-* SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY, INCORPORATED IN, OR
-* SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES TO LOOK ONLY TO SUCH
-* THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO. RECEIVER EXPRESSLY ACKNOWLEDGES
-* THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES
-* CONTAINED IN MEDIATEK SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK
-* SOFTWARE RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
-* STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S ENTIRE AND
-* CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE RELEASED HEREUNDER WILL BE,
-* AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE MEDIATEK SOFTWARE AT ISSUE,
-* OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE CHARGE PAID BY RECEIVER TO
-* MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
-
-*
-* The following software/firmware and/or related documentation ("MediaTek Software")
-* have been modified by MediaTek Inc. All revisions are subject to any receiver\'s
-* applicable license agreements with MediaTek Inc.
-*/
+/* MediaTek Inc. (C) 2019. All rights reserved. */
 #if !defined (__BOOT_MENU_H__)
 #define __BOOT_MENU_H__
 
-/*
- * Author credit, drawn once on the boot menu and once on the fastboot
- * screen ("Developed by Melek Saidani", name in the accent colour).
- */
 #define NOVALK_CREDIT_PREFIX	"Developed by "
 #define NOVALK_CREDIT_NAME	"Melek Saidani"
 
-void boot_menu_select();
+void boot_menu_select(void);
 
-/*
- * NovaLK fastboot screen (platform/common/boot_menu/fastboot_ui.c).
- *
- * novalk_fastboot_ui_show() paints the fastboot screen in the boot menu
- * style; novalk_fastboot_ui_usb() repaints only the USB status card and is
- * safe to call before the screen exists (it does nothing then).
- */
+void novalk_snake_play(int touch_ok);
+void novalk_pacman_play(int touch_ok);
+
+void novalk_lock_gate(int touch_ok);
+void novalk_lock_settings(int touch_ok);
+
+void novalk_os_run(int touch_ok);
+int  novalk_os_run_ex(int touch_ok);
+
+int novalk_consys_probe(char (*lines)[46], int max, int *count);
+int novalk_consys_stage2(char (*lines)[46], int max, int *count);
+int novalk_consys_stage3(char (*lines)[46], int max, int *count);
+int novalk_consys_stage4(char (*lines)[46], int max, int *count);
+
 void novalk_fastboot_ui_show(void);
 void novalk_fastboot_ui_usb(int online);
+void novalk_fastboot_ui_cmd(const char *cmd);
+
+#ifdef SAMSUNG_ODIN_SUPPORT
+void novalk_odin_ui_show(void);
+void novalk_odin_ui_usb(int online);
+void novalk_odin_ui_status(const char *status, const char *part, int pct, int is_err);
+void novalk_odin_ui_log(const char *msg);
+void novalk_odin_ui_set_busy(int busy);
+#endif
 
 #endif /* __BOOT_MENU_H__ */

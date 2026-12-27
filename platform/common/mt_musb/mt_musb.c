@@ -134,6 +134,7 @@ static u8 dev_address = 0;
 
 static struct udc_device *the_device;
 static struct udc_gadget *the_gadget;
+static u8 cdc_line_coding[7] = { 0x00, 0xc2, 0x01, 0x00, 0x00, 0x00, 0x08 };
 /* end from hsusb.c */
 
 /* declare ept_complete handle */
@@ -707,6 +708,10 @@ static void mt_udc_ep0_read(void)
 	}
 
 	count = mt_read_fifo(endpoint);
+	if (((ep0_urb->device_request.type & USB_TYPE_MASK) == USB_TYPE_CLASS) &&
+	    (ep0_urb->device_request.request == 0x20) && (count >= 7)) {
+		memcpy(cdc_line_coding, ep0_urb->buf, sizeof(cdc_line_coding));
+	}
 
 	if (count <= EP0_MAX_PACKET_SIZE) {
 		/* last packet */
@@ -811,14 +816,10 @@ static int ep0_standard_setup(struct urb *urb)
 			case GET_CONFIGURATION:
 #if DBG_USB_GENERAL
 				DBG_I("GET_CONFIGURATION\n");
-				DBG_I("USB_EP_DIR_MASK\n");
 #endif
-#if 0
 				urb->actual_length = 1;
-				((char *) urb->buf)[0] = device->configuration;
-#endif
-//			return 0;
-				break;
+				cp[0] = usb_config_value;
+				return 0;
 
 			case GET_INTERFACE:
 #if DBG_USB_GENERAL
@@ -856,6 +857,7 @@ static int ep0_standard_setup(struct urb *urb)
 				device->configuration = (request->value) & 0x7f;
 				device->interface = device->alternate = 0;
 #endif
+				usb_online = request->value ? 1 : 0;
 				if (request->value == 1) {
 					usb_config_value = 1;
 					the_gadget->notify(the_gadget, UDC_EVENT_ONLINE);
@@ -863,11 +865,14 @@ static int ep0_standard_setup(struct urb *urb)
 					usb_config_value = 0;
 					the_gadget->notify(the_gadget, UDC_EVENT_OFFLINE);
 				}
-
-				usb_online = request->value ? 1 : 0;
 				//usb_status(request->value ? 1 : 0, usb_highspeed);
 
 				return 0;
+			case SET_INTERFACE:
+				if (request->value == 0)
+					return 0;
+				break;
+
 			case CLEAR_FEATURE:
 #if DBG_USB_GENERAL
 				DBG_I("CLEAR_FEATURE\n");
@@ -928,6 +933,36 @@ static int ep0_standard_setup(struct urb *urb)
 	return FALSE;
 }
 
+static int ep0_class_setup(struct urb *urb)
+{
+	struct setup_packet *request = &urb->device_request;
+	unsigned len;
+
+	if (!the_gadget || !(the_gadget->flags & UDC_FLAG_CDC_ACM))
+		return 1;
+
+	switch (request->request) {
+		case 0x20:
+			urb->actual_length = 0;
+			ep0_state = EP0_RX;
+			return 0;
+		case 0x21:
+			len = sizeof(cdc_line_coding);
+			if (len > request->length)
+				len = request->length;
+			copy_desc(urb, cdc_line_coding, len);
+			ep0_state = EP0_TX;
+			return 0;
+		case 0x22:
+		case 0x23:
+			ep0_state = EP0_IDLE;
+			return 0;
+		default:
+			ep0_state = EP0_IDLE;
+			return 1;
+	}
+}
+
 static void mt_udc_ep0_setup(void)
 {
 	struct udc_endpoint *endpoint = &ep_list[0];
@@ -977,11 +1012,10 @@ static void mt_udc_ep0_setup(void)
 #if DBG_USB_GENERAL
 		DBG_I("[USB] Class-Specific Request\n");
 #endif
-//		stall = ep0_class_setup(ep0_urb);
-		/* Mark dead code, reported by Coverity.  */
-		//if (stall) {
-		//  dump_setup_packet("[USB] CLASS REQUEST NOT SUPPORTED\n", request);
-		//}
+		stall = ep0_class_setup(ep0_urb);
+		if (stall) {
+			dump_setup_packet("[USB] CLASS REQUEST NOT SUPPORTED\n", request);
+		}
 	} else if (((request->type) & USB_TYPE_MASK) == USB_TYPE_VENDOR) {
 #if DBG_USB_GENERAL
 		DBG_I("[USB] Vendor-Specific Request\n");
@@ -1413,45 +1447,29 @@ static void mt_udc_epx_handler(u8 ep_num, u8 dir)
 			}
 #endif /* ifndef SUPPORT_QMU */
 
-			/* do signaling */
 			req = endpoint->req;
-			/* workaround: if req->lenth == 64 bytes (not huge data transmission)
-			 * do normal return */
+			if (!req)
+				break;
 #if DBG_USB_GENERAL
 			DBG_I("%s: req->length: %x, endpoint->rcv_urb->actual_length: %x\n",
 			      __func__, req->length, endpoint->rcv_urb->actual_length);
 #endif
-
-			/* Deal with FASTBOOT command */
-			if ((req->length >= endpoint->rcv_urb->actual_length) && req->length == 64) {
+#ifdef SUPPORT_QMU
+			if (count <= req->length) {
 				req->length = count;
-
-				/* mask EPx INTRRXE */
-				/* The buffer is passed from the AP caller.
-				 * It happens that AP is dealing with the buffer filled data by driver,
-				 * but the driver is still receiving the next data packets onto the buffer.
-				 * Data corrupted happens if the every request use the same buffer.
-				 * Mask the EPx to ensure that AP and driver are not accessing the buffer parallely.
-				 */
-				intrrxe = readb(INTRRXE);
-				writeb((intrrxe &= ~(1 << ep_num)), INTRRXE);
-			}
-
-			/* Deal with DATA transfer */
-			if ((req->length == endpoint->rcv_urb->actual_length) ||
-			        ((req->length >= endpoint->rcv_urb->actual_length) && req->length == 64)) {
 				handle_ept_complete(endpoint);
-
-				/* mask EPx INTRRXE */
-				/* The buffer is passed from the AP caller.
-				 * It happens that AP is dealing with the buffer filled data by driver,
-				 * but the driver is still receiving the next data packets onto the buffer.
-				 * Data corrupted happens if the every request use the same buffer.
-				 * Mask the EPx to ensure that AP and driver are not accessing the buffer parallely.
-				 */
 				intrrxe = readb(INTRRXE);
 				writeb((intrrxe &= ~(1 << ep_num)), INTRRXE);
 			}
+#else
+			if ((endpoint->rcv_urb->actual_length >= req->length) ||
+			    (count < endpoint->maxpkt)) {
+				req->length = endpoint->rcv_urb->actual_length;
+				handle_ept_complete(endpoint);
+				intrrxe = readb(INTRRXE);
+				writeb((intrrxe &= ~(1 << ep_num)), INTRRXE);
+			}
+#endif
 			break;
 		case USB_DIR_IN:
 			/* transfer direction is from device to host */
@@ -1966,17 +1984,73 @@ static void udc_ept_desc_fill(struct udc_endpoint *ept, unsigned char *data)
 
 static unsigned udc_ifc_desc_size(struct udc_gadget *g)
 {
+	if (g->flags & UDC_FLAG_CDC_ACM)
+		return 9 + 5 + 5 + 4 + 5 + 7 + 9 + g->ifc_endpoints * 7;
 	return 9 + g->ifc_endpoints * 7;
+}
+
+static void udc_cdc_acm_desc_fill(struct udc_gadget *g, unsigned char *data)
+{
+	unsigned n;
+
+	data[0] = 0x09;
+	data[1] = TYPE_INTERFACE;
+	data[2] = 0x00;
+	data[3] = 0x00;
+	data[4] = 0x01;
+	data[5] = 0x02;
+	data[6] = 0x02;
+	data[7] = 0x01;
+	data[8] = udc_string_desc_alloc(g->ifc_string);
+	data += 9;
+
+	data[0] = 0x05; data[1] = 0x24; data[2] = 0x00; data[3] = 0x10; data[4] = 0x01;
+	data += 5;
+
+	data[0] = 0x05; data[1] = 0x24; data[2] = 0x01; data[3] = 0x00; data[4] = 0x01;
+	data += 5;
+
+	data[0] = 0x04; data[1] = 0x24; data[2] = 0x02; data[3] = 0x00;
+	data += 4;
+
+	data[0] = 0x05; data[1] = 0x24; data[2] = 0x06; data[3] = 0x00; data[4] = 0x01;
+	data += 5;
+
+	data[0] = 0x07; data[1] = TYPE_ENDPOINT; data[2] = 0x82; data[3] = 0x03;
+	data[4] = 0x10; data[5] = 0x00; data[6] = 0x09;
+	data += 7;
+
+	data[0] = 0x09;
+	data[1] = TYPE_INTERFACE;
+	data[2] = 0x01;
+	data[3] = 0x00;
+	data[4] = g->ifc_endpoints;
+	data[5] = 0x0a;
+	data[6] = 0x00;
+	data[7] = 0x00;
+	data[8] = 0x00;
+	data += 9;
+
+	for (n = 0; n < g->ifc_endpoints; n++) {
+		udc_ept_desc_fill(g->ept[n], data);
+		data[6] = 0x00;
+		data += 7;
+	}
 }
 
 static void udc_ifc_desc_fill(struct udc_gadget *g, unsigned char *data)
 {
 	unsigned n;
 
+	if (g->flags & UDC_FLAG_CDC_ACM) {
+		udc_cdc_acm_desc_fill(g, data);
+		return;
+	}
+
 	data[0] = 0x09;
 	data[1] = TYPE_INTERFACE;
-	data[2] = 0x00;     /* ifc number */
-	data[3] = 0x00;     /* alt number */
+	data[2] = 0x00;
+	data[3] = 0x00;
 	data[4] = g->ifc_endpoints;
 	data[5] = g->ifc_class;
 	data[6] = g->ifc_subclass;
@@ -2016,9 +2090,15 @@ int udc_start(void)
 	data = desc->data;
 	data[2] = 0x00;     /* usb spec minor rev */
 	data[3] = 0x02;     /* usb spec major rev */
-	data[4] = 0x00;     /* class */
-	data[5] = 0x00;     /* subclass */
-	data[6] = 0x00;     /* protocol */
+	if (the_gadget->flags & UDC_FLAG_CDC_ACM) {
+		data[4] = 0x02;
+		data[5] = 0x02;
+		data[6] = 0x00;
+	} else {
+		data[4] = 0x00;
+		data[5] = 0x00;
+		data[6] = 0x00;
+	}
 	data[7] = 0x40;     /* max packet size on ept 0 */
 	memcpy(data + 8, &the_device->vendor_id, sizeof(short));
 	memcpy(data + 10, &the_device->product_id, sizeof(short));
@@ -2040,11 +2120,11 @@ int udc_start(void)
 	data[0] = 0x09;
 	data[2] = size;
 	data[3] = size >> 8;
-	data[4] = 0x01;     /* number of interfaces */
-	data[5] = 0x01;     /* configuration value */
-	data[6] = 0x00;     /* configuration string */
-	data[7] = 0x80;     /* attributes */
-	data[8] = 0x80;     /* max power (250ma) -- todo fix this */
+	data[4] = (the_gadget->flags & UDC_FLAG_CDC_ACM) ? 0x02 : 0x01;
+	data[5] = 0x01;
+	data[6] = 0x00;
+	data[7] = (the_gadget->flags & UDC_FLAG_CDC_ACM) ? 0xc0 : 0x80;
+	data[8] = (the_gadget->flags & UDC_FLAG_CDC_ACM) ? 0x19 : 0x80;
 
 	udc_ifc_desc_fill(the_gadget, data + 9);
 	udc_descriptor_register(desc);

@@ -87,6 +87,10 @@ static int mrdump_check(void)
 /* Add for reboot from normal mode  to meta mode by dialer */
 #define REBOOT_META_FLAG "reboot_meta_flag"
 #define REBOOT_META_FLAG_VALUE "meta"
+#ifdef SAMSUNG_ODIN_SUPPORT
+#define REBOOT_DOWNLOAD_FLAG "reboot_download_flag"
+#define REBOOT_DOWNLOAD_FLAG_VALUE "odin"
+#endif
 void boot_mode_select(void)
 {
 	char *meta_value = NULL;
@@ -122,6 +126,18 @@ void boot_mode_select(void)
 			return;
 		}
 	}
+
+#ifdef SAMSUNG_ODIN_SUPPORT
+	meta_value = get_env(REBOOT_DOWNLOAD_FLAG);
+	if (meta_value != NULL) {
+		if (strncmp(meta_value, REBOOT_DOWNLOAD_FLAG_VALUE, strlen(REBOOT_DOWNLOAD_FLAG_VALUE) + 1) == 0) {
+			g_boot_mode = DOWNLOAD_BOOT;
+			if (set_env(REBOOT_DOWNLOAD_FLAG, "0") != 0)
+				dprintf(INFO, "REBOOT_DOWNLOAD_FLAG set failed!\n");
+			return;
+		}
+	}
+#endif
 
 #if defined(HAVE_LK_TEXT_MENU) || defined(MTK_FASTBOOT_SUPPORT)
 	/*Check RTC to know if system want to reboot to Fastboot*/
@@ -286,6 +302,18 @@ void boot_mode_select(void)
 	 * is only reached on a normal power-on.
 	 */
 	if (g_boot_mode == NORMAL_BOOT) {
+#ifdef SAMSUNG_ODIN_SUPPORT
+#if defined(MT65XX_BOOT_MENU_KEY) && defined(MT65XX_MENU_OK_KEY)
+#ifdef MTK_KPD_CTRL_SUPPORT
+		mtk_keypad_init();
+#endif
+		if (mtk_detect_key(MT65XX_BOOT_MENU_KEY) && mtk_detect_key(MT65XX_MENU_OK_KEY)) {
+			g_boot_mode = DOWNLOAD_BOOT;
+			dprintf(CRITICAL, "[ODIN] download mode key combo detected\n");
+			return;
+		}
+#endif
+#endif
 		dprintf(CRITICAL, "[BOOTMENU] power-on: showing boot menu\n");
 		mtk_wdt_disable();
 		mt65xx_backlight_on();
