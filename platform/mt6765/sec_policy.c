@@ -30,10 +30,21 @@
  */
 
 #include <debug.h>
+#include <stdlib.h>
 #include <string.h>
 #include <lock_state.h>
+#include <platform/boot_mode.h>
 #include <platform/verified_boot.h>
 #include <platform/sec_policy.h>
+#include <verified_boot_common.h>
+
+/* RPMB helpers from the storage and crypto layers. */
+extern int mmc_rpmb_read_data(unsigned int blkAddr, unsigned int *buf,
+			      unsigned int bufLen);
+extern int mmc_rpmb_write_data(unsigned int blkAddr, unsigned int *buf,
+			       unsigned int bufLen);
+extern int sha256(unsigned char *data, unsigned long data_len,
+		  unsigned char *output_hash);
 
 #define SHA256_HASH_SZ (32)
 
@@ -249,5 +260,180 @@ unsigned int is_all_partition_writable(unsigned int *write_all_perm)
 
 	return ret;
 }
+
+#if defined(MTK_EMMC_SUPPORT)
+/*
+ * Boot info in the RPMB partition (block 476, 1024 bytes).
+ * Layout of the first 32 bytes, all u32 little endian:
+ *   +0  preserved from the previous record
+ *   +4  sboot_state
+ *   +8  boot_mode
+ *   +12 lock_state
+ *   +16 lock_state after the default-lock substitution below
+ *   +20 2 when booting into recovery (or mode 11), else 0
+ *   +24 valid flag, always written as 1
+ *   +28 cleared when +16 is 0 (except for mode 11)
+ * The SHA256 of the first 992 bytes is stored at +992.  If the
+ * stored hash does not match, the old record is discarded and a
+ * fresh zeroed one is written instead.
+ */
+#define RPMB_BOOT_INFO_BLOCK	476
+#define RPMB_BOOT_INFO_SIZE	1024
+#define RPMB_BOOT_HASH_OFFSET	992
+
+int g_rpmb_boot_info_ok;
+
+static unsigned char *g_rpmb_boot_buf;
+
+static int mode_uses_default_lock(void)
+{
+	switch (g_boot_mode) {
+	case META_BOOT:
+	case RECOVERY_BOOT:
+	case SW_REBOOT:
+	case ALARM_BOOT:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+int set_boot_info_to_rpmb(void)
+{
+	static unsigned char buf[RPMB_BOOT_INFO_SIZE];
+	unsigned char hash[32];
+	unsigned int sboot_state = 1;
+	unsigned int lock_state = 1;
+	unsigned int lock_field;
+	unsigned int flag;
+	unsigned int *rec = (unsigned int *)buf;
+	int ret;
+
+	ret = get_sboot_state(&sboot_state);
+	if (ret)
+		sboot_state = 1;
+	ret = get_lock_state(&lock_state);
+	if (ret) {
+		lock_state = 1;
+		lock_field = 1;
+	} else {
+		lock_field = lock_state;
+	}
+
+	dprintf(CRITICAL, "%s boot_mode:%d tmp_boot_mode:%d sboot_state:%d lock_state:%d\n",
+		__func__, (int)g_boot_mode, (int)g_boot_mode, sboot_state, lock_field);
+
+	if (sboot_state && lock_state) {
+		if (g_boot_mode == META_BOOT)
+			lock_field = g_boot_mode;
+		else
+			lock_field = mode_uses_default_lock() ? 1 : 0;
+	}
+
+	flag = (g_boot_mode == RECOVERY_BOOT || g_boot_mode == 11) ? 2 : 0;
+
+	memset(buf, 0, sizeof(buf));
+	ret = mmc_rpmb_read_data(RPMB_BOOT_INFO_BLOCK, (unsigned int *)buf,
+				 RPMB_BOOT_INFO_SIZE);
+	if (ret) {
+		dprintf(CRITICAL, "%s read data error!!!\n", __func__);
+		goto out;
+	}
+	if (sha256(buf, RPMB_BOOT_HASH_OFFSET, hash)) {
+		dprintf(CRITICAL, "%s cal hash error!!!\n", __func__);
+		goto out;
+	}
+	if (memcmp(buf + RPMB_BOOT_HASH_OFFSET, hash, sizeof(hash)) != 0)
+		memset(buf, 0, sizeof(buf));
+
+	rec[1] = sboot_state;
+	rec[2] = (unsigned int)g_boot_mode;
+	rec[3] = lock_state;
+	rec[4] = lock_field;
+	rec[5] = flag;
+	rec[6] = 1;
+	if (lock_field == 0 && g_boot_mode != 11)
+		rec[7] = 0;
+
+	if (sha256(buf, RPMB_BOOT_HASH_OFFSET, buf + RPMB_BOOT_HASH_OFFSET)) {
+		dprintf(CRITICAL, "%s cal hash error!!!\n", __func__);
+		goto out;
+	}
+	ret = mmc_rpmb_write_data(RPMB_BOOT_INFO_BLOCK, (unsigned int *)buf,
+				  RPMB_BOOT_INFO_SIZE);
+	if (ret) {
+		dprintf(CRITICAL, "%s write data error!!!\n", __func__);
+		goto out;
+	}
+	g_rpmb_boot_info_ok = 1;
+
+out:
+	dprintf(CRITICAL, "%s %d %d %d\n", __func__, rec[7], lock_field, flag);
+	return 0;
+}
+
+int read_sec_boot_info_from_rpmb(void)
+{
+	unsigned char hash[32];
+	int ret;
+
+	if (!g_rpmb_boot_buf) {
+		g_rpmb_boot_buf = malloc(RPMB_BOOT_INFO_SIZE);
+		if (!g_rpmb_boot_buf)
+			return -1;
+	}
+	memset(g_rpmb_boot_buf, 0, RPMB_BOOT_INFO_SIZE);
+
+	ret = mmc_rpmb_read_data(RPMB_BOOT_INFO_BLOCK,
+				 (unsigned int *)g_rpmb_boot_buf,
+				 RPMB_BOOT_INFO_SIZE);
+	if (ret) {
+		dprintf(CRITICAL, "%s read data error!!!\n", __func__);
+		return -1;
+	}
+	if (sha256(g_rpmb_boot_buf, RPMB_BOOT_HASH_OFFSET, hash)) {
+		dprintf(CRITICAL, "%s cal hash error!!!\n", __func__);
+		return -1;
+	}
+	if (memcmp(g_rpmb_boot_buf + RPMB_BOOT_HASH_OFFSET, hash,
+		   sizeof(hash)) != 0) {
+		memset(g_rpmb_boot_buf, 0, RPMB_BOOT_INFO_SIZE);
+		return -1;
+	}
+	return 0;
+}
+
+int get_model_name_from_rpmb(char *model_name)
+{
+	unsigned int len;
+
+	if (read_sec_boot_info_from_rpmb() != 0)
+		return -1;
+
+	strncpy(model_name, (const char *)g_rpmb_boot_buf + 32, 16);
+	model_name[16] = '\0';
+	len = strlen(model_name);
+	if (len > 15)
+		return -1;
+	return (int)len;
+}
+#else /* !MTK_EMMC_SUPPORT */
+int g_rpmb_boot_info_ok;
+
+int set_boot_info_to_rpmb(void)
+{
+	return 0;
+}
+
+int read_sec_boot_info_from_rpmb(void)
+{
+	return -1;
+}
+
+int get_model_name_from_rpmb(char *model_name)
+{
+	return -1;
+}
+#endif /* MTK_EMMC_SUPPORT */
 
 

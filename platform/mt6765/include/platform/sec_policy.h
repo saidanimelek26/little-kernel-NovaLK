@@ -73,4 +73,10 @@ unsigned int get_dl_policy(unsigned int policy_entry_idx);
 unsigned int get_sw_id(unsigned int policy_entry_idx);
 unsigned int is_all_partition_writable(unsigned int *write_all_perm);
 
+/* Boot info kept in the RPMB partition (see sec_policy.c). */
+int set_boot_info_to_rpmb(void);
+int read_sec_boot_info_from_rpmb(void);
+int get_model_name_from_rpmb(char *model_name);
+extern int g_rpmb_boot_info_ok;
+
 #endif

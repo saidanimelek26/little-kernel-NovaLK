@@ -67,6 +67,7 @@
 #include <platform.h>               // for platform_uninit()
 #include <mtk_smi.h>                // for smi_apply_register_setting()
 #include <platform/verified_boot.h> // for seclib_set_oemkey(), sec_logo_check()
+#include <platform/sec_policy.h>    // for set_boot_info_to_rpmb()
 #include <mtk_dcm.h>                // for mt_dcm_init()
 #include <plat_debug_interface.h>   // for mt_secure_call()
 #include <dev/aee_platform_debug.h> // for platform_lastpc_postinit()
@@ -753,6 +754,8 @@ void platform_init(void)
 #endif // MACH_FPGA_NO_DISPLAY
 
 	lk_vb_vfy_logo();
+
+	set_boot_info_to_rpmb();
 
 	/*Show download logo & message on screen */
 	if (g_boot_arg->boot_mode == DOWNLOAD_BOOT) {

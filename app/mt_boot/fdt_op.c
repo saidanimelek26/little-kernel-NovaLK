@@ -95,6 +95,7 @@ void *get_kernel_fdt(void)
 }
 extern unsigned char lcm_gate_ic_type;
 extern unsigned char himax_bc_reg;
+extern int g_rpmb_boot_info_ok;
 extern const char *primary_display_get_lcm_name(void);
 /***********************************************************************
 * API to retrieve where dtbo partition from, the name is fallback iterated
@@ -955,10 +956,10 @@ int32_t prepare_kernel_dtb(void)
 			"bootopt=64S3,32N2,64N2 buildvariant=user root=/dev/ram androidboot.verifiedbootstate=orange "
 			"oppo_boot_mode=0 simcardnum.doublesim=1 lcm=1-%s--1-fps=6032 "
 			"is_lm3697=1 androidboot.atm=disabled androidboot.meta_log_disable=0 androidboot.prjname=206A1 "
-			"mtk_printk_ctrl.disable_uart=1 lcdgateic=%s himax_bc=%s androidboot.serialno=xxx "
+			"mtk_printk_ctrl.disable_uart=1 lcdgateic=%s himax_bc=%s androidboot.rpmb_flag=%d androidboot.serialno=xxx "
 			"ogauge_auth=IKLAO@@FG@ACLBKJDGBLOHOEJIFLBODOMH@EJBOFGMLA@IOKLIHHMFDJBBIDBMJKHAO@CJAMMLM@HFOM "
 			"androidboot.bootreason=reboot gpt=1 usb2jtag_mode=0 androidboot.dtb_idx=0 androidboot.dtbo_idx=0",
-			lcm_name, gateic, himax_bc);
+			lcm_name, gateic, himax_bc, g_rpmb_boot_info_ok);
 		fdt_setprop_string(get_kernel_fdt(), chosen_node, "bootargs", my_custom_cmdline);
 		pal_log_info("[FIX] Hardcoded bootargs injected successfully!\n");
 	} else {
