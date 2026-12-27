@@ -61,6 +61,7 @@ extern LCM_DRIVER hx83102d_hlt_psc_hdp_dsi_vdo_lcm_drv;
 extern LCM_DRIVER ilt9882n_ls_psc_hdp_dsi_vdo_lcm_drv;
 extern LCM_DRIVER ilt9882n_truly_psc_hdp_dsi_vdo_lcm_drv;
 extern LCM_DRIVER ilt9881h_ls_psc_hdp_dsi_vdo_lcm_drv;
+extern LCM_DRIVER nt36525b_hlt_psc_hdp_dsi_vdo_lcm_drv;
 
 LCM_DRIVER *lcm_driver_list[] = {
 #if defined(HCT_OTM1285A_DSI_VDO_HD_BOE)
@@ -93,6 +94,10 @@ LCM_DRIVER *lcm_driver_list[] = {
 
 #if defined(ILT9881H_LS_PSC_HDP_DSI_VDO_LCM)
 	&ilt9881h_ls_psc_hdp_dsi_vdo_lcm_drv,
+#endif
+
+#if defined(NT36525B_HLT_PSC_HDP_DSI_VDO_LCM)
+	&nt36525b_hlt_psc_hdp_dsi_vdo_lcm_drv,
 #endif
 
 #if defined(HCT_OTM1282_DSI_VDO_HD_AUO)
