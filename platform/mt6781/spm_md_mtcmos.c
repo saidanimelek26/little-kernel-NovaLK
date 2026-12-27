@@ -158,6 +158,8 @@ int spm_mtcmos_ctrl_dis(int state)
 #endif
 		spm_write(INFRA_TOPAXI_PROTECTEN_CLR, DIS_PROT_STEP2_0_MASK);
 		spm_write(INFRA_TOPAXI_PROTECTEN_1_CLR, DIS_PROT_STEP1_0_MASK);
+		spm_write(INFRA_TOPAXI_PROTECTEN_CLR, 0xFFFFFFFF);
+		spm_write(INFRA_TOPAXI_PROTECTEN_1_CLR, 0xFFFFFFFF);
 		/* TINFO="Finish to turn on DIS" */
 	}
 	return err;
