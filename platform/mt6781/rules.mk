@@ -15,6 +15,8 @@ SYSTEM_AS_ROOT = no
 # mtk gpt version
 GPT_VER := 4
 DEFINES += GPT_VER=$(GPT_VER)
+MTK_SYSTIMER_SUPPORT := yes
+DEFINES += SB_LK_BRINGUP=1
 
 # choose one of following value -> 1: disabled/ 2: permissive /3: enforcing
 SELINUX_STATUS := 3
@@ -242,14 +244,12 @@ ifeq ($(MTK_PARTITION_COMMON), yes)
 DEFINES += MTK_PARTITION_COMMON
 endif
 
-MTK_SSUSB := yes
-ifeq ($(MTK_SSUSB), yes)
-INCLUDES += -I$(LK_TOP_DIR)/platform/common/mt_ssusb
+MTK_MUSB := yes
+ifeq ($(MTK_MUSB), yes)
+DEFINES += MUSB_SIF_OFST_300
+INCLUDES += -I$(LK_TOP_DIR)/platform/common/mt_musb
 OBJS += \
-	$(LOCAL_DIR)/mt_ssusb/mt_ssusbphy.o
-
-MTK_SSUSBPHY_A60810 := yes
-DEFINES += USB3_PHY_SIFV2
+	$(LOCAL_DIR)/mt_musb/mt_musbphy.o
 endif
 
 ifeq ($(CFG_MTK_WDT_COMMON), yes)
@@ -315,6 +315,7 @@ OBJS += \
 	$(LOCAL_DIR)/ddp_pwm.o \
 	$(LOCAL_DIR)/ddp_postmask.o \
 	$(LOCAL_DIR)/pwm.o \
+	$(LOCAL_DIR)/sec_devinfo.o \
 	$(LOCAL_DIR)/sec_efuse.o \
 	$(LOCAL_DIR)/sec_policy.o \
 	$(LOCAL_DIR)/mtk_auxadc.o \

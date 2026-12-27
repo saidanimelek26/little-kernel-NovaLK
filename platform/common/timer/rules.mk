@@ -7,6 +7,7 @@ INCLUDES += -Iplatform/$(PLATFORM)/include/platform
 # Check build type. (End)
 ##############################################################################
 
+ifneq ($(MTK_SYSTIMER_SUPPORT),yes)
 ifeq ($(GPT_VER),1)
 OBJS += $(LOCAL_DIR)/mt_gpt_v1.o
 endif
@@ -21,4 +22,5 @@ endif
 
 ifeq ($(GPT_VER),4)
 OBJS += $(LOCAL_DIR)/mt_gpt_v4.o
+endif
 endif

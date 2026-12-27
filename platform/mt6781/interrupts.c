@@ -54,6 +54,9 @@ extern void lk_scheduler(void);
 extern void lk_usb_scheduler(void);
 extern void lk_nand_irq_handler(unsigned int irq);
 extern void lk_msdc_irq_handler(unsigned int irq);
+#if defined(MTK_UFS_SUPPORT)
+extern void ufshcd_irq_handler(unsigned int irq);
+#endif
 extern void dummy_ap_irq_handler(unsigned int irq)__attribute__((weak)); /* this function is empty for normal load */
 
 extern BOOT_ARGUMENT    *g_boot_arg;
@@ -109,6 +112,10 @@ enum handler_return platform_irq(struct arm_iframe *frame)
 #endif
 	else if (irq == MT_MSDC0_IRQ_ID || irq == MT_MSDC1_IRQ_ID)
 		lk_msdc_irq_handler(irq);
+#if defined(MTK_UFS_SUPPORT)
+	else if (irq == MT_UFS_IRQ_ID)
+		ufshcd_irq_handler(irq);
+#endif
 
 	if (dummy_ap_irq_handler)
 		dummy_ap_irq_handler(irq);

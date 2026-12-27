@@ -94,6 +94,8 @@ u32 set_pmic_boot_phase(u32 boot_phase)
 	log_store_enable = false;
 	ret = pmic_config_interface(0xA0E, boot_phase, BOOT_PHASE_MASK, PMIC_BOOT_PHASE_SHIFT);
 	log_store_enable = true;
+	if (sram_header)
+		sram_header->reserve[3] = (sram_header->reserve[3] & ~BOOT_PHASE_MASK) | boot_phase;
 	return ret;
 }
 
@@ -127,6 +129,9 @@ void log_store_init(void)
 		return;
 	}
 
+	if (sram_header->reserve[SRAM_PMIC_BOOT_PHASE] == FLAG_ENABLE)
+		set_pmic_boot_phase(BOOT_PHASE_LK);
+
 	sram_dram_buff = &(sram_header->dram_buf);
 	if (sram_dram_buff->sig != DRAM_HEADER_SIG || sram_dram_buff->flag == BUFF_ALLOC_ERROR) {
 		log_store_status = BUFF_ALLOC_ERROR;
@@ -155,21 +160,20 @@ void log_store_init(void)
 	          MOD, (unsigned int)sram_header, (unsigned int)dram_curlog_header, (unsigned int)dram_curlog_header->sig, (unsigned int)dram_curlog_header->buff_size,
 	          (unsigned int)dram_curlog_header->sz_pl, (unsigned int)dram_curlog_header->off_pl, (unsigned int)dram_curlog_header->sz_lk, (unsigned int)dram_curlog_header->off_lk);
 
-	if (dram_curlog_header->sig != LOG_STORE_SIG || dram_curlog_header->buff_size != LOG_STORE_SIZE
-	        || dram_curlog_header->off_pl != sizeof(struct pl_lk_log)) {
+	if (dram_curlog_header->sig != LOG_STORE_SIG || dram_curlog_header->buff_size != LOG_STORE_SIZE) {
 		log_store_status = BUFF_ERROR;
 		LOG_DEBUG("%s: BUFF_ERROR, sig 0x%x, buff_size 0x%x, off_pl 0x%x.\n", MOD,
 		          dram_curlog_header->sig, dram_curlog_header->buff_size, dram_curlog_header->off_pl);
 		return;
 	}
 
-	if (dram_curlog_header->sz_pl + sizeof(struct pl_lk_log) >= LOG_STORE_SIZE) {
+	if (dram_curlog_header->sz_pl + dram_curlog_header->off_pl >= LOG_STORE_SIZE) {
 		LOG_DEBUG("%s: buff full pl size 0x%x.\n", MOD, dram_curlog_header->sz_pl);
 		log_store_status = BUFF_FULL;
 		return;
 	}
 
-	dram_curlog_header->off_lk = sizeof(struct pl_lk_log) + dram_curlog_header->sz_pl;
+	dram_curlog_header->off_lk = dram_curlog_header->off_pl + dram_curlog_header->sz_pl;
 	dram_curlog_header->sz_lk = 0;
 	dram_curlog_header->lk_flag = LOG_DEFAULT;
 

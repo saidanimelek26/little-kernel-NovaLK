@@ -43,11 +43,10 @@ void usb2jtag_hw_init(void)
 {
 	dprintf(CRITICAL,"[USB2JTAG] usb2jtag_hw_init\n");
 
-	/* enabling USB SW_EN */
-	*(volatile unsigned int *) 0x11F40320 |= 0xF300;
-	*(volatile unsigned int *) 0x11F40318 &= 0xFF7FFFFF;
-	*(volatile unsigned int *) 0x11F40300 |= 0x1;
-	*(volatile unsigned int *) 0x11F40308 &= 0xFFFDFFFF;
+	*(volatile unsigned int *)(USBSIF_BASE + 0x320) |= 0xF300;
+	*(volatile unsigned int *)(USBSIF_BASE + 0x318) &= 0xFF7FFFFF;
+	*(volatile unsigned int *)(USBSIF_BASE + 0x300) |= 0x1;
+	*(volatile unsigned int *)(USBSIF_BASE + 0x308) &= 0xFFFDFFFF;
 
 	udelay(100);
 

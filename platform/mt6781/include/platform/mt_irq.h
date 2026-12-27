@@ -67,7 +67,7 @@
 #define GIC_PPI_LEGACY_IRQ      (GIC_PPI_OFFSET + 4)
 
 
-#define MT_GPT_IRQ_ID   226
+#define MT_GPT_IRQ_ID   246
 #define MT_USB0_IRQ_ID  129
 #define MT_SSUSB_IRQ_ID 129
 #define MT_NFI_IRQ_ID   128
