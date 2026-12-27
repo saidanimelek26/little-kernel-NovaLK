@@ -228,6 +228,10 @@ void gfx_present(void)
 		}
 	}
 
+	dprintf(INFO, "[NOVALK] present y0=%d y1=%d fb=%08x %08x %08x %08x\n", y0, y1,
+		g_fb[(size_t)y0 * g_fb_stride], g_fb[(size_t)y0 * g_fb_stride + 1],
+		g_fb[(size_t)y0 * g_fb_stride + 2], g_fb[(size_t)y0 * g_fb_stride + 3]);
+
 	video_flush_region(y0, y1 - y0);
 }
 
