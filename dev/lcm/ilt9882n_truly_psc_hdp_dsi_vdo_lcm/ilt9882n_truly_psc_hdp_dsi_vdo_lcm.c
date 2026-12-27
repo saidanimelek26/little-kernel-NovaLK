@@ -344,6 +344,14 @@ static void lcm_get_params(LCM_PARAMS *params)
 	params->dsi.lcm_esd_check_table[0].cmd = 0x0A;
 	params->dsi.lcm_esd_check_table[0].count = 1;
 	params->dsi.lcm_esd_check_table[0].para_list[0] = 0x9C;
+#ifdef MTK_ROUND_CORNER_SUPPORT
+	params->round_corner_params.round_corner_en = 1;
+	params->round_corner_params.full_content = 1;
+	params->round_corner_params.w = FRAME_WIDTH;
+	params->round_corner_params.h = 75;
+	params->round_corner_params.w_bot = FRAME_WIDTH;
+	params->round_corner_params.h_bot = 75;
+#endif
 }
 
 static int gate_ic_read_byte(unsigned char addr, unsigned char *data)

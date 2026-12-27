@@ -232,6 +232,52 @@ void assemble_image(void *dst, void *left, void *right, int h, int picture_w, in
 	}
 }
 
+/*
+ * The 720x1600 panels carry no pattern blobs in the driver, so build
+ * the top/bottom corner masks here when the LCM driver leaves them
+ * NULL.  Pixels outside the corner arc are opaque black, inside is
+ * transparent, the arc itself is anti-aliased (ARGB4444: alpha in
+ * the high nibble).
+ */
+static unsigned short rc_top_pattern[720 * 75];
+static unsigned short rc_bottom_pattern[720 * 75];
+static int rc_pattern_done;
+
+static unsigned int rc_alpha(unsigned int dx, unsigned int dy, unsigned int r)
+{
+	unsigned int d2 = dx * dx + dy * dy;
+	unsigned int inner = (r - 1) * (r - 1);
+	unsigned int outer = r * r;
+
+	if (d2 >= outer)
+		return 15;
+	if (d2 <= inner)
+		return 0;
+	return (d2 - inner) * 15 / (outer - inner);
+}
+
+static void rc_fill_pattern(unsigned short *img, unsigned int w,
+			    unsigned int h, int is_top)
+{
+	unsigned int x, y;
+
+	for (y = 0; y < h; y++) {
+		for (x = 0; x < w; x++) {
+			unsigned int dx = 0;
+			unsigned int dy;
+			unsigned int alpha;
+
+			if (x < h)
+				dx = h - x;
+			else if (x > w - 1 - h)
+				dx = x - (w - 1 - h);
+			dy = is_top ? (h - y) : y;
+			alpha = dx ? rc_alpha(dx, dy, h) : 0;
+			img[y * w + x] = (unsigned short)(alpha << 12);
+		}
+	}
+}
+
 int round_corner_init(unsigned int *top_pa, unsigned int *bottom_pa, LCM_ROUND_CORNER *rc_params)
 {
 	unsigned int h = rc_params->h;
@@ -250,6 +296,16 @@ int round_corner_init(unsigned int *top_pa, unsigned int *bottom_pa, LCM_ROUND_C
 	static void *bottom_addr_va = NULL;
 
 	if (rc_params->full_content) {
+		if ((left_top == NULL || left_bottom == NULL) &&
+		    w == 720 && h == 75 && w_bot == 720 && h_bot == 75) {
+			if (!rc_pattern_done) {
+				rc_fill_pattern(rc_top_pattern, w, h, 1);
+				rc_fill_pattern(rc_bottom_pattern, w_bot, h_bot, 0);
+				rc_pattern_done = 1;
+			}
+			left_top = (unsigned char *)rc_top_pattern;
+			left_bottom = (unsigned char *)rc_bottom_pattern;
+		}
 		if (h == 0 || w == 0 || h_bot == 0 || w_bot == 0 || left_top == NULL || left_bottom == NULL) {
 			dprintf(CRITICAL, "the round corner params is invalid, please check the lcm config\n");
 			return -1;
