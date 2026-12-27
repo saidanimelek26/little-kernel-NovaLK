@@ -86,8 +86,6 @@ off_t part_size;
 int part_id;
 #endif
 static u32 last_boot_phase;
-static u32 lk_log_since_flush;
-static bool lk_log_flushing;
 
 u32 set_pmic_boot_phase(u32 boot_phase)
 {
@@ -210,13 +208,6 @@ void lk_log_store(char c)
 	}
 
 	sram_dram_buff->buf_point = dram_curlog_header->sz_lk + dram_curlog_header->sz_pl;
-
-	if (!lk_log_flushing && ++lk_log_since_flush >= 0x4000) {
-		lk_log_since_flush = 0;
-		lk_log_flushing = true;
-		save_pllk_log();
-		lk_log_flushing = false;
-	}
 }
 
 u32 current_buf_addr_get(void)

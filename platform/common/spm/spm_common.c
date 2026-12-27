@@ -165,7 +165,7 @@ void get_spmfw_version(char *part_name, char *img_name, char *buf, int *wp)
 	union mkimg_hdr *img_hdr = &part_hdr_buf;
 	u64 offset, offset_ver, part_size;
 	long blksz;
-	struct spm_fw_header *header;
+	struct spm_fw_header header;
 	int idx = 0;
 
 	if (partition_exists(part_name) != PART_OK) {
@@ -221,26 +221,27 @@ void get_spmfw_version(char *part_name, char *img_name, char *buf, int *wp)
 			break;
 		}
 
-		header = (struct spm_fw_header *)(ptr + offset % blksz);
+		memcpy(&header, (u8 *)ptr + offset % blksz, sizeof(header));
 
-		if (!is_spmfw_magic(header->magic)) {
+		if (!is_spmfw_magic(header.magic)) {
 			break;
 		}
-		dprintf(CRITICAL, "header->name %s\n", header->name);
+		dprintf(CRITICAL, "header->name %s\n", header.name);
 
 		offset_ver = offset;
-		offset += (sizeof(*header) + header->size);
+		offset += (sizeof(header) + header.size);
 
-		size = DRV_Reg16(ptr + offset_ver % blksz + sizeof(*header)) * SPM_FW_UNIT;
+		memcpy(&size, (u8 *)ptr + offset_ver % blksz + sizeof(header), sizeof(size));
+		size *= SPM_FW_UNIT;
 #ifdef SPM_FW_USE_MD32
 		arg_size = sizeof(struct pcm_desc) - offsetof(struct pcm_desc, pmem_words);
 #else
 		arg_size = sizeof(struct pcm_desc) - offsetof(struct pcm_desc, size);
 #endif
 #ifdef SPM_FW_NO_USE_16BYTE
-		offset_ver += (sizeof(*header) + 2 + size + arg_size);
+		offset_ver += (sizeof(header) + 2 + size + arg_size);
 #else
-		offset_ver += (sizeof(*header) + 16 + size + arg_size);
+		offset_ver += (sizeof(header) + 16 + size + arg_size);
 #endif
 		if (offset_ver + blksz * 2 > part_size) {
 			dprintf(CRITICAL, "%s partition read over size. LINE: %d\n", part_name, __LINE__);

@@ -1559,6 +1559,9 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 		}
 	}
 
+	cmdline_print();
+	save_pllk_log();
+
 	enter_critical_section();
 	/* do any platform specific cleanup before kernel entry */
 	platform_uninit();

@@ -52,6 +52,7 @@
 #include <target/cust_battery.h>
 #include <libfdt.h>
 #include <lk_builtin_dtb.h>
+#include <bootargs.h>
 #include "mt_pumpexpress.h"
 #include "mtk_battery.h"
 #include "mtk_charger.h"
@@ -845,6 +846,11 @@ void mtk_charger_start(void)
 				chr_power_off();
 			}
 		}
+
+		if (g_boot_mode == NORMAL_BOOT)
+			cmdline_append("androidboot.mode=normal");
+		else if (g_boot_mode == KERNEL_POWER_OFF_CHARGING_BOOT)
+			cmdline_append("androidboot.mode=charger");
 
 		/* disable wdt in case entering fastboot later... */
 		ret = mtk_charger_enable_wdt(primary_mchr, false);
