@@ -1478,9 +1478,9 @@ void DSI_CPHY_clk_setting(DISP_MODULE_ENUM module, void* cmdq, LCM_DSI_PARAMS *d
 
 	const struct mipitx_impedance m_mipitx_impedance[3]={
 		/* fill mipitx impedance MSB->LSB */
-		{5, 5, 0x11C10190, 27},
-		{4, 3, 0x11C10194, 9},
-		{1, 3, 0x11C10198, 29},
+		{3, 5, 0x11CB0190, 11},
+		{6, 3, 0x11CB0194, 27},
+		{1, 3, 0x11CB0198, 27},
 	};
 #endif
 
@@ -1752,16 +1752,16 @@ void DSI_DPHY_clk_setting(DISP_MODULE_ENUM module, void* cmdq, LCM_DSI_PARAMS *d
 #ifdef LK_FILL_MIPI_IMPEDANCE
 	const struct mipitx_impedance m_mipitx_impedance[3]={
 		/* fill mipitx impedance MSB->LSB */
-		{5, 5, 0x11C10190, 27},
-		{4, 3, 0x11C10194, 9},
-		{1, 3, 0x11C10198, 29},
+		{3, 5, 0x11CB0190, 11},
+		{6, 5, 0x11CB0194, 27},
+		{1, 5, 0x11CB0198, 27},
 	};
-#endif
-	unsigned int mipitx_base = 0, mipitx_base2 = 0;
-	unsigned int mipitx_addr = 0, mipitx_addr2 = 0;
+	unsigned int mipitx_base = 0;
+	unsigned int mipitx_addr = 0;
 	unsigned int mipitx_value = 0;
 	unsigned int tmp = 0;
 	unsigned int k;
+#endif
 
 	MIPITX_PAD_VALUE pad_mapping[MIPITX_PHY_LANE_NUM]
 		= {PAD_D0P_T0C, PAD_D1P_T2A, PAD_D2P_T0A,
@@ -1863,46 +1863,23 @@ void DSI_DPHY_clk_setting(DISP_MODULE_ENUM module, void* cmdq, LCM_DSI_PARAMS *d
 
 #ifdef LK_FILL_MIPI_IMPEDANCE
 	/* fill mipitx impedance */
+	mipitx_base = DSI_PHY_REG[0] + MIPITX_D2P_RTCODE0;
 	for (i = 0; i < 3; i++) {
-		if (i == 0) {
-			mipitx_base = DSI_PHY_REG[0] + MIPITX_D2P_RTCODE0;
-			mipitx_base2 = DSI_PHY_REG[0] + MIPITX_D2N_RTCODE0;
-		} else {
-			mipitx_base = DSI_PHY_REG[0] + MIPITX_D2P_RT_DEM_CODE;
-			mipitx_base2 = DSI_PHY_REG[0] + MIPITX_D2N_RT_DEM_CODE;
-		}
-
 		mipitx_value = INREG32(m_mipitx_impedance[i].efuse_base);
 		for (j = 0; j < m_mipitx_impedance[i].efuse_block_num; j++) {
-			if (i == 0)
-				tmp = (mipitx_value>>(m_mipitx_impedance[i].offset_start -
-					j * m_mipitx_impedance[i].block_bits_num))&0x1F;
-			else
-				tmp = (mipitx_value>>(m_mipitx_impedance[i].offset_start -
-					j * m_mipitx_impedance[i].block_bits_num))&0x7;
-
-			/* fill value into mipitx reg */
+			tmp = (mipitx_value >> (m_mipitx_impedance[i].offset_start -
+				j * m_mipitx_impedance[i].block_bits_num)) & 0x1F;
 			mipitx_addr = mipitx_base;
-			mipitx_addr2 = mipitx_base2;
 			for (k = 0; k < m_mipitx_impedance[i].block_bits_num; k++) {
-				if (tmp) {
-					if (i == 0) {
-						MIPITX_OUTREG32(mipitx_addr, (tmp >> k)&0x1);
-						MIPITX_OUTREG32(mipitx_addr2, (tmp >> k)&0x1);
-					} else {
-						MIPITX_OUTREG32(mipitx_addr, ((tmp >> k)&0x1)<<(k*8));
-						MIPITX_OUTREG32(mipitx_addr2, ((tmp >> k)&0x1)<<(k*8));
-					}
-				}
-				if (i == 0) {
-					mipitx_addr += 0x4;
-					mipitx_addr2 += 0x4;
-				}
+				DISPCHECK("MIPITX impedance efuse:0x%08x, addr:0x%08x=0x%08x\n",
+					m_mipitx_impedance[i].efuse_base, mipitx_addr, (tmp >> k) & 0x1);
+				MIPITX_OUTREG32(mipitx_addr, (tmp >> k) & 0x1);
+				mipitx_addr += 0x4;
 			}
-
-			/* update mipitx base */
-			mipitx_base += 0x100;
-			mipitx_base2 += 0x100;
+			if ((mipitx_base & 0xF) == 0)
+				mipitx_base += 0x14;
+			else
+				mipitx_base += 0xEC;
 		}
 	}
 
