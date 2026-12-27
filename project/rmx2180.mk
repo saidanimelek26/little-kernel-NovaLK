@@ -23,6 +23,9 @@ MTK_CHARGER_NEW_ARCH := yes
 MTK_PUMP_EXPRESS_PLUS_SUPPORT := yes
 MTK_MT6370_PMU_CHARGER_SUPPORT := yes
 MTK_MT6370_PMU_BLED_SUPPORT := yes
+# The charger populated on this board is the RT9471 (I2C5, 0x53);
+# the MT6370 probe fails on units without it, so keep both.
+MTK_RT9471_SUPPORT := yes
 MTK_CHARGER_INTERFACE := yes
 
 # LCM Configuration
