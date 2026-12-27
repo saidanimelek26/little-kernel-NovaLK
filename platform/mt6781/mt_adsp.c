@@ -112,7 +112,6 @@ static int get_adsp_sysram_info_from_dt(void);
 static uint32_t parse_adsp_memory_from_dt(void);
 static void set_adsp_image_base(uint32_t id, void *base);
 static void set_adsp_image_size(uint32_t id, uint32_t size);
-static void set_adsp_mpu_region(void);
 static void print_adsp_image_info(void);
 
 static char *adsp_partition_name(void)
@@ -186,8 +185,6 @@ int load_adsp(void)
 		dprintf(CRITICAL, "[ADSP]verify %s failed, ret=%d(-1: load image fail, -5:sram size<0, -6:sram size not 32*N)\n", part_name, ret);
 		goto error;
 	}
-
-	set_adsp_mpu_region();
 
 	/* disable adsp clock */
 //#ifndef BRINGUP_WR
@@ -536,16 +533,6 @@ void adsp_sw_reset(void)
 	DRV_SetReg32(ADSP_CFGREG_SW_RSTN, ADSP_SW_RSTN);
 	udelay(1);
 	DRV_ClrReg32(ADSP_CFGREG_SW_RSTN, ADSP_SW_RSTN);
-}
-
-static void set_adsp_mpu_region(void)
-{
-	struct adsp_region_info_t *adsp_region_info = MPUINFO_REGION_BASE;
-
-	memset(MPUINFO_REGION_BASE, 0xFF, MPUINFO_TOTAL_SIZE);
-	adsp_region_info->adsp_region_start = (uint32_t)dram_phys_addr;
-	adsp_region_info->adsp_region_size = (uint32_t)g_dram_size;
-	dsb();
 }
 
 static void print_adsp_image_info(void)
