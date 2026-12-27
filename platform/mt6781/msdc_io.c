@@ -29,6 +29,7 @@
 * MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
 */
 
+#include <libfdt.h>
 #include "msdc.h"
 #include "msdc_io.h"
 
@@ -1053,3 +1054,32 @@ void msdc_gpio_set_nc(void)
 }
 #endif
 
+
+int update_mmc_status(void *fdt)
+{
+	int offset;
+	int ret;
+
+	if (!fdt)
+		return -1;
+
+	offset = fdt_node_offset_by_compatible(fdt, -1, "mediatek,common-mmc");
+	if (offset < 0)
+		offset = fdt_path_offset(fdt, "/mmc@11230000");
+	if (offset < 0)
+		offset = fdt_path_offset(fdt, "/soc/mmc@11230000");
+	if (offset < 0) {
+		dprintf(CRITICAL, "%s: failed to find mmc0 node (%d)\n", __func__, offset);
+		return -1;
+	}
+
+	if ((DRV_Reg32(GPIO_BASE + 0x6f0) & (1 << 11)) != 0)
+		return 0;
+
+	dprintf(INFO, "%s:disable mmc0 when ufs boot\n", __func__);
+	ret = fdt_setprop(fdt, offset, "status", "disabled", 9);
+	if (ret)
+		dprintf(CRITICAL, "%s:fail to set status to disabled(%d)\n", __func__, ret);
+
+	return ret;
+}

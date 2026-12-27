@@ -77,7 +77,7 @@ static void prefs_set_defaults(struct novalk_prefs *p)
 	memset(p, 0, sizeof(*p));
 	p->magic = PREFS_MAGIC;
 	p->theme_id = 0;
-	p->brightness = 90;
+	p->brightness = 50;
 	p->haptics = 1;
 	p->boot_timeout = 0;
 	p->touch_diag = 0;

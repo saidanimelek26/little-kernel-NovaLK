@@ -590,9 +590,9 @@ static unsigned int disabled_by_dts(char *prop)
 	if (lk_drv_fdt == NULL)
 		panic("lk driver fdt is NULL!\n");
 
-	nodeoffset = fdt_node_offset_by_compatible(lk_drv_fdt, -1, "mediatek,dcm");
+	nodeoffset = fdt_node_offset_by_compatible(lk_drv_fdt, -1, "mediatek,mt6781-dcm");
 	if (nodeoffset < 0) {
-		dcm_warn("[DCM] mediatek,dcm not found in DTS!\n");
+		dcm_warn("[DCM] mediatek,mt6781-dcm not found in DTS!\n");
 		return 0;
 	}
 

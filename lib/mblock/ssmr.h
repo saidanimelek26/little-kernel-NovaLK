@@ -97,20 +97,22 @@ enum ssmr_feature_type {
 	SSMR_FEAT_SDSP_TEE_SHAREDMEM,
 	SSMR_FEAT_2D_FR,
 	SSMR_FEAT_TUI,
+	SSMR_FEAT_SAPU_DATA_SHM,
+	SSMR_FEAT_SAPU_ENGINE_SHM,
 	__MAX_NR_SSMR_FEATURES,
 };
 
 static struct SSMR_Feature _ssmr_feats[__MAX_NR_SSMR_FEATURES] = {
 	[SSMR_FEAT_SVP] = {
-		.dt_prop_name = "svp-size",
+		.dt_prop_name = "svp-region-based-size",
 		.feat_name = "svp",
 		.scheme_flag = SVP_FLAGS
 	},
 	[SSMR_FEAT_PROT_SHAREDMEM] = {
-		.dt_prop_name = "prot-sharedmem-size",
+		.dt_prop_name = "prot-region-based-size",
 		.feat_name = "prot-sharedmem",
-		.scheme_flag = FACE_REGISTRATION_FLAGS | FACE_PAYMENT_FLAGS |
-				FACE_UNLOCK_FLAGS
+		.scheme_flag = SVP_FLAGS | FACE_REGISTRATION_FLAGS |
+				FACE_PAYMENT_FLAGS | FACE_UNLOCK_FLAGS
 	},
 	[SSMR_FEAT_WFD] = {
 		.dt_prop_name = "wfd-size",
@@ -150,6 +152,16 @@ static struct SSMR_Feature _ssmr_feats[__MAX_NR_SSMR_FEATURES] = {
 		.dt_prop_name = "tui-size",
 		.feat_name = "tui",
 		.scheme_flag = TUI_FLAGS
+	},
+	[SSMR_FEAT_SAPU_DATA_SHM] = {
+		.dt_prop_name = "sapu-data-shm-size",
+		.feat_name = "sapu-data-shm",
+		.scheme_flag = FACE_UNLOCK_FLAGS
+	},
+	[SSMR_FEAT_SAPU_ENGINE_SHM] = {
+		.dt_prop_name = "sapu-engine-shm-size",
+		.feat_name = "sapu-engine-shm",
+		.scheme_flag = FACE_UNLOCK_FLAGS
 	}
 };
 

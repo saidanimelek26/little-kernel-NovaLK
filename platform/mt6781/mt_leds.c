@@ -420,16 +420,22 @@ static int novalk_backlight_set_dbv(unsigned int dbv)
 }
 #endif
 
-static int g_novalk_bl_pct = 100;
+static int g_novalk_bl_pct = 50;
 
 void mt65xx_backlight_on(void)
 {
 	enum led_brightness backlight_level = get_cust_led_default_level();
 	LEDS_INFO("[LEDS]LK: mt65xx_backlight_on:level =  %d\n\r",backlight_level);
 #ifdef NOVALK_BACKLIGHT_DBV_MAX
-	if (novalk_backlight_set_dbv(NOVALK_BACKLIGHT_DBV_MAX) == 0) {
-		g_lastlevel[MT65XX_LED_TYPE_LCD] = LED_FULL;
-		return;
+	{
+		unsigned int dbv = ((unsigned int)g_novalk_bl_pct * NOVALK_BACKLIGHT_DBV_MAX) / 100u;
+
+		if (dbv < 128u)
+			dbv = 128u;
+		if (novalk_backlight_set_dbv(dbv) == 0) {
+			g_lastlevel[MT65XX_LED_TYPE_LCD] = LED_FULL;
+			return;
+		}
 	}
 #endif
 	mt65xx_leds_brightness_set(MT65XX_LED_TYPE_LCD, backlight_level);

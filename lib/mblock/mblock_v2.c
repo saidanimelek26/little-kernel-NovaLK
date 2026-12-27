@@ -919,7 +919,7 @@ int memory_ssmr_fixup(void *fdt)
 	for (i = 0; i < __MAX_NR_SCHEME; i++) {
 		dprintf(CRITICAL,"%s, scenario: %s, scenario_size 0x%llx\n", __func__, _ssmrscheme[i].name, _ssmrscheme[i].usable_size);
 		if (size < _ssmrscheme[i].usable_size)
-			size = _ssmrscheme[i].usable_size;
+			size = _ssmrscheme[i].usable_size + 0x4000000;
 	}
 
 	offset = fdt_path_offset(fdt, "/reserved-memory");

@@ -42,8 +42,7 @@
 #include <platform/mt_gpt.h>
 #include <platform/mt_emi_mpu.h>
 #include <mtk_secure_api.h>
-#include <assert.h>
-#include <mt_boot.h>
+extern bool get_atm_enable_status(void);
 #include <debug.h>
 #define MODULE_NAME "LK_LD_MD"
 #include "ccci_ld_md_core.h"
@@ -54,24 +53,515 @@
 #else
 #define CCCI_SMEM_SIZE_DFD (448*1024)
 #endif
-#define CCCI_SMEM_SIZE_UDC_NONCACHE ((7*1024+448)*1024)
-#define CCCI_SMEM_SIZE_UDC_CACHE (128*1024)
+#define CCCI_SMEM_SIZE_UDC_NONCACHE ((14*1024+448)*1024)
+#define CCCI_SMEM_SIZE_UDC_CACHE (512*1024)
 #define CCCI_SMEM_SIZE_CCB_DHL (2*1024*1024)
 #define CCCI_SMEM_SIZE_RAW_DHL (20*1024*1024)
 #define CCCI_SMEM_SIZE_LWA (0) // (8*1024*1024)
-#define CCCI_SMEM_SIZE_PHY_C_L0 (0*1024*1024)
-#define CCCI_SMEM_SIZE_PHY_C_L1 (32*1024*1024)
-#define CCCI_SMEM_SIZE_PHY_C_L2 (64*1024*1024)
-#define CCCI_SMEM_SIZE_PHY_C_L3 (128*1024*1024)
-#define CCCI_SMEM_SIZE_PHY_C_L4 (222*1024*1024)
-#define CCB_DATA_BUF_DEFAULT_GEAR 1 /* NOTE: This value may be different at different platform */
+#define CCCI_SMEM_SIZE_PHY_C_L0	(0*1024*1024)
+#define CCCI_SMEM_SIZE_PHY_C_L1	(32*1024*1024)
+#define CCCI_SMEM_SIZE_PHY_C_L2	(64*1024*1024)
+#define CCCI_SMEM_SIZE_PHY_C_L3	(128*1024*1024)
+#define CCCI_SMEM_SIZE_PHY_C_L4	(222*1024*1024)
 #define CCB_DATA_BUF_SIZE (CCCI_SMEM_SIZE_CCB_DHL + CCCI_SMEM_SIZE_RAW_DHL)
+#define CCB_DATA_BUF_DEFAULT_GEAR  2
+#define CACHABLE_SMEM_MAX_SIZE     (128*1024*1024)
 
 /***************************************************************************************************
 ** Feature Option setting part
 ***************************************************************************************************/
 #define ENABLE_EMI_PROTECTION
 
+/*------------------------------------------------------------------------------------------------*/
+/* Suppor function for share memory calculate */
+/*------------------------------------------------------------------------------------------------*/
+/* copy from kernel */
+enum SMEM_USER_ID_K {
+	/* this should remain to be 0 for backward compatibility */
+	SMEM_USER_RAW_DBM = 0,
+
+	/* sequence in CCB users matters, must align with ccb_configs[]  */
+	SMEM_USER_CCB_START,
+	SMEM_USER_CCB_DHL = SMEM_USER_CCB_START,
+	SMEM_USER_CCB_MD_MONITOR,
+	SMEM_USER_CCB_META,
+	SMEM_USER_CCB_END = SMEM_USER_CCB_META,
+
+	/* squence of other users does not matter */
+	SMEM_USER_RAW_CCB_CTRL,
+	SMEM_USER_RAW_DHL,
+	SMEM_USER_RAW_MDM,
+	SMEM_USER_RAW_NETD,
+	SMEM_USER_RAW_USB,
+	SMEM_USER_RAW_AUDIO,
+	SMEM_USER_RAW_DFD_K,
+	SMEM_USER_RAW_LWA,
+	SMEM_USER_RAW_MDCCCI_DBG,
+	SMEM_USER_RAW_MDSS_DBG,
+	SMEM_USER_RAW_RUNTIME_DATA,
+	SMEM_USER_RAW_FORCE_ASSERT,
+	SMEM_USER_CCISM_SCP,
+	SMEM_USER_RAW_MD2MD,
+	SMEM_USER_RAW_RESERVED,
+	SMEM_USER_CCISM_MCU,
+	SMEM_USER_CCISM_MCU_EXP,
+	SMEM_USER_SMART_LOGGING,
+	SMEM_USER_RAW_MD_CONSYS,
+	SMEM_USER_RAW_PHY_CAP,
+	SMEM_USER_RAW_USIP,
+	SMEM_USER_RAW_UDC_DATA,
+	SMEM_USER_RAW_UDC_DESCTAB,
+	SMEM_USER_MAX_K,
+	SMEM_USER_NON_PADDING,
+};
+
+/*---------------------------------------------------------------------------------------------------*/
+/* Global variable for share memory                                                                  */
+/*---------------------------------------------------------------------------------------------------*/
+static unsigned int ap_md1_smem_size_at_lk_env;
+static unsigned int md1_md3_smem_size_at_lk_env;
+static unsigned int ap_md3_smem_size_at_lk_env;
+
+static unsigned int ap_md1_smem_size_at_img;
+static unsigned int amms_pos_size_at_img;
+static unsigned int consys_size_at_img;
+static unsigned int udc_support_at_img;
+
+static unsigned int amms_pos_offset;
+
+#define AP_MD1_SMEM_SIZE    0x100000
+#define MAX_SMEM_SIZE       0x10000000 //history: 6M-->256M-->64M-->256M
+typedef struct _smem_layout {
+	unsigned long long base_addr;
+	unsigned int ap_md1_smem_offset;
+	/* ap_md1_smem_size: this is for MD MPU, not total ap_md1 share size. */
+	unsigned int ap_md1_smem_size;
+	unsigned int ap_md3_smem_offset;
+	unsigned int ap_md3_smem_size;
+	unsigned int md1_md3_smem_offset;
+	unsigned int md1_md3_smem_size;
+	unsigned int total_smem_size;
+} smem_layout_t;
+static smem_layout_t smem_info;
+
+typedef struct _ccb_layout {
+	unsigned long long ccb_data_buffer_addr;
+	unsigned int ccb_data_buffer_size;
+} ccb_layout_t;
+static ccb_layout_t ccb_info;
+
+
+typedef struct _csmem_item {
+	unsigned long long csmem_buffer_addr;
+	unsigned int md_offset;
+	unsigned int csmem_buffer_size;
+	unsigned int item_cnt;
+} csmem_item_t;
+static csmem_item_t csmem_info;
+
+unsigned int md1_phy_cap_size;
+
+struct _udc_info {
+	unsigned int noncache_size;
+	unsigned int cache_size;
+};
+static struct _udc_info udc_size;
+
+#if WITH_GZ_MD_SHAREMEM
+extern BOOT_ARGUMENT *g_boot_arg;
+#endif
+
+void plat_md_bank4_amms_pos_notify_secure(unsigned long ap_view_addr,
+	unsigned long md_view_addr, unsigned long length)
+{
+	unsigned long addr_get,length_get;
+	mt_secure_call(MTK_SIP_LK_AMMS_MD_POS_ADDR_AARCH32, ap_view_addr, 0, 0, 0);
+	addr_get = mt_secure_call(MTK_SIP_LK_AMMS_GET_MD_POS_ADDR_AARCH32, 0, 0, 0, 0);
+	mt_secure_call(MTK_SIP_LK_AMMS_MD_POS_MD_VIEW_ADDR_AARCH32, md_view_addr, 0, 0, 0);
+	mt_secure_call(MTK_SIP_LK_AMMS_MD_POS_LENGTH_AARCH32, length, 0, 0, 0);
+	length_get = mt_secure_call(MTK_SIP_LK_AMMS_GET_MD_POS_LENGTH_AARCH32, 0, 0, 0, 0);
+	ALWAYS_LOG("mt_secure_call: set_pos_addr = 0x%lx(0x%lx), get_pos_addr = 0x%lx length=0x%lx get_length=0x%lx\n",
+		ap_view_addr, md_view_addr, addr_get, length, length_get);
+}
+
+void plat_amms_pos_notify_secure(void *addr)
+{
+	/* notify other user, such as ATF */
+	if (amms_pos_size_at_img)
+		plat_md_bank4_amms_pos_notify_secure(
+			(unsigned long)(addr + amms_pos_offset),
+			0x40000000 + amms_pos_offset, amms_pos_size_at_img);
+}
+
+static int cal_share_mem_size(void)
+{
+	unsigned int md1_phy_cap_gear;
+	int smem_dfd_size = CCCI_SMEM_SIZE_DFD;
+	unsigned int smem_align_padding_size;
+
+	ap_md1_smem_size_at_lk_env = str2uint(get_env("apmd1_smem"));
+	md1_md3_smem_size_at_lk_env = str2uint(get_env("md1md3_smem"));
+	ap_md3_smem_size_at_lk_env = str2uint(get_env("apmd3_smem"));
+	md1_phy_cap_gear = str2uint(get_env("md1_phy_cap_gear"));
+	ALWAYS_LOG("env[apmd1_smem]%x.\n", ap_md1_smem_size_at_lk_env);
+	ALWAYS_LOG("env[md1md3_smem]%x.\n", md1_md3_smem_size_at_lk_env);
+	ALWAYS_LOG("env[apmd3_smem]%x.\n", ap_md3_smem_size_at_lk_env);
+	ALWAYS_LOG("env[md1_phy_cap_gear]%x.\n", md1_phy_cap_gear);
+	/* MD Share memory layout */
+	/*    AP    <-->   MD1    */
+	smem_info.ap_md1_smem_offset = 0;
+	if (ap_md1_smem_size_at_lk_env)
+		smem_info.ap_md1_smem_size = ap_md1_smem_size_at_lk_env;
+	else
+		smem_info.ap_md1_smem_size  = AP_MD1_SMEM_SIZE;
+	smem_info.ap_md1_smem_size += smem_dfd_size;
+	if (udc_support_at_img)
+		smem_info.ap_md1_smem_size += CCCI_SMEM_SIZE_UDC_NONCACHE;
+	smem_info.md1_md3_smem_offset = 0;
+	smem_info.md1_md3_smem_size = 0;
+	smem_info.ap_md3_smem_offset = 0;
+	smem_info.ap_md3_smem_size = 0;
+	/* no need add md3, 3967 none */
+	smem_info.total_smem_size = smem_info.ap_md1_smem_size;
+
+	if (amms_pos_size_at_img) {
+		amms_pos_offset = smem_info.ap_md1_smem_size;
+		smem_align_padding_size =
+			(smem_info.ap_md1_smem_size + 0x400000 -1)&(~(0x400000 -1));
+		smem_align_padding_size -= smem_info.ap_md1_smem_size;
+		amms_pos_size_at_img += smem_align_padding_size;
+		smem_info.ap_md1_smem_size += amms_pos_size_at_img;
+		smem_align_padding_size = 0;
+		if (smem_align_padding_size) {
+			smem_info.ap_md1_smem_size += smem_align_padding_size;
+			/*pass smem align padding size to Kernel*/
+			if (insert_ccci_tag_inf("smem_align_padding_size",
+				(char*)&smem_align_padding_size, sizeof(int)) < 0)
+				ALWAYS_LOG("insert pos_align_size fail\n");
+			ALWAYS_LOG("pos_align_size: 0x%x\n", smem_align_padding_size);
+		}
+		smem_info.total_smem_size = smem_info.ap_md1_smem_size;
+		/*pass AMMS POS size to Kernel*/
+		if (insert_ccci_tag_inf("smem_amms_pos_size",
+			(char*)&amms_pos_size_at_img, sizeof(int)) < 0)
+			ALWAYS_LOG("insert amms_pos_size fail\n");
+		ALWAYS_LOG("amms_pos_size: 0x%x\n", amms_pos_size_at_img);
+	}
+
+	switch(md1_phy_cap_gear)
+	{
+	case 0:
+		md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L0;
+		break;
+	case 1:
+		md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L1;
+		break;
+	case 2:
+		md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L2;
+		break;
+	case 3:
+		md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L3;
+		break;
+	case 4:
+		md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L4;
+		break;
+	default:
+		md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L0;
+		break;
+	}
+	if (md1_phy_cap_size > (MAX_SMEM_SIZE - CACHABLE_SMEM_MAX_SIZE - smem_info.total_smem_size))
+		md1_phy_cap_size = (MAX_SMEM_SIZE - CACHABLE_SMEM_MAX_SIZE - smem_info.total_smem_size);
+	/* 2M for MD MPU include SIB header */
+	if (md1_phy_cap_size > 2 * 1024 * 1024)
+		smem_info.ap_md1_smem_size += md1_phy_cap_size;
+
+	/* total_smem_size: in factly, this is for MD MPU, not ap-md share total size. */
+	smem_info.total_smem_size += md1_phy_cap_size;
+
+	ALWAYS_LOG("smem_info.ap_md1_smem_offset: %x\n", smem_info.ap_md1_smem_offset);
+	ALWAYS_LOG("smem_info.ap_md1_smem_size: %x\n", smem_info.ap_md1_smem_size);
+	ALWAYS_LOG("smem_info.ap_md3_smem_offset: %x\n", smem_info.ap_md3_smem_offset);
+	ALWAYS_LOG("smem_info.ap_md3_smem_size: %x\n", smem_info.ap_md3_smem_size);
+	ALWAYS_LOG("smem_info.md1_md3_smem_offset: %x\n", smem_info.md1_md3_smem_offset);
+	ALWAYS_LOG("smem_info.md1_md3_smem_size: %x\n", smem_info.md1_md3_smem_size);
+	ALWAYS_LOG("md1 phy capture size: %x\n", md1_phy_cap_size);
+	ALWAYS_LOG("smem_info.total_smem_size: %x\n", smem_info.total_smem_size);
+	ALWAYS_LOG("amms_pos_offset: %x\n", amms_pos_offset);
+
+	/*pass DFD size to Kernel*/
+	if (insert_ccci_tag_inf("smem_dfd_size", (char*)&smem_dfd_size, sizeof(int)) < 0)
+		ALWAYS_LOG("insert smem_dfd_size fail\n");
+
+	return (int)smem_info.total_smem_size; /* non-cacheable */
+}
+
+#define SMEM_MD_CONSYS_SIZE    (4*1024*1024) /* must be 4M or 0M */
+#define SMEM_MD_USIP_SIZE  (384*1024)
+#define SMEM_MD_PADDING_SIZE  (640*1024)
+
+static csmem_item_t csmem_layout[] = {
+{0, 0, (22*1024*1024),		 SMEM_USER_CCB_START},
+{0, 0, SMEM_MD_CONSYS_SIZE,	 SMEM_USER_RAW_MD_CONSYS},
+{0, 0, SMEM_MD_USIP_SIZE,	 SMEM_USER_RAW_USIP},
+{0, 0, 0,			 SMEM_USER_RAW_UDC_DESCTAB},
+};
+
+struct ccb_gear_id_mapping {
+	unsigned int gear_id;
+	unsigned int size;
+};
+
+const struct ccb_gear_id_mapping ccb_support_tbl[] = {
+	{1,    22 * 1024 * 1024},
+	{2,    12 * 1024 * 1024},
+	{3,     0 * 1024 * 1024},
+	{11,    4 * 1024 * 1024},
+	{12,   52 * 1024 * 1024}
+};
+
+static unsigned int get_ccb_size_from_gear_id(unsigned int gear_id)
+{
+	int i;
+	int count = sizeof(ccb_support_tbl) / sizeof(struct ccb_gear_id_mapping);
+
+	for (i = 0; i < count; i++) {
+		if (gear_id == ccb_support_tbl[i].gear_id)
+			return ccb_support_tbl[i].size;
+	}
+
+	return 0xFFFFFFFF;
+}
+
+static void set_ccb_gear_val(unsigned int gear_id)
+{
+	int ret;
+	char env_buf[12];
+
+	memset(env_buf, 0, sizeof(env_buf));
+	snprintf(env_buf, sizeof(env_buf), "%u", gear_id);
+
+	ret = set_env("md1_ccb_cap_gear", env_buf);
+	if (ret < 0) {
+		ALWAYS_LOG("set env[md1_ccb_cap_gear]fail, ret=%d\n", ret);
+		assert(0);
+
+	} else
+		ALWAYS_LOG("set env[md1_ccb_cap_gear]%d; ret = %d\n",
+				gear_id, ret);
+
+}
+
+static unsigned int get_ccb_gear_val(void)
+{
+	unsigned int md1_ccb_cap_gear;
+	unsigned int md1_ccb_size;
+
+	if (g_boot_mode == META_BOOT || true == get_atm_enable_status()) {
+		ALWAYS_LOG("meta mode[md1_ccb_cap_gear]%d\n", CCB_DATA_BUF_DEFAULT_GEAR);
+
+		set_ccb_gear_val(CCB_DATA_BUF_DEFAULT_GEAR);
+
+		return CCB_DATA_BUF_DEFAULT_GEAR;
+	}
+
+	md1_ccb_cap_gear = str2uint(get_env("md1_ccb_cap_gear"));
+	if (md1_ccb_cap_gear != 0) {
+		md1_ccb_size = get_ccb_size_from_gear_id(md1_ccb_cap_gear);
+		if (md1_ccb_size == 0xFFFFFFFF) {
+			ALWAYS_LOG("CCB cfg abnormal!!! un-support ccb gear id: %d\n", md1_ccb_cap_gear);
+			assert(0);
+		}
+
+		ALWAYS_LOG("get env[md1_ccb_cap_gear]%d\n", md1_ccb_cap_gear);
+
+		return md1_ccb_cap_gear;
+
+	} else {
+#ifdef MTK_DYNAMIC_CCB_BUFFER_GEAR_ID
+		md1_ccb_cap_gear = MTK_DYNAMIC_CCB_BUFFER_GEAR_ID;
+#else
+		md1_ccb_cap_gear = CCB_DATA_BUF_DEFAULT_GEAR;
+#endif
+		set_ccb_gear_val(md1_ccb_cap_gear);
+
+		return md1_ccb_cap_gear;
+
+	}
+}
+
+static void set_gear_id_list()
+{
+	int ret;
+
+	ret = set_env("md1_ccb_gear_list",
+		"1(2,20);2(2,10);3(0,0);11(2,2);6(2,50)");
+
+	if (ret) {
+		ALWAYS_LOG("set_gear_id_list error: %x\n", ret);
+	}
+}
+
+static int cal_share_mem_layout(int load_flag)
+{
+	unsigned int md1_ccb_cap_gear;
+	unsigned int md1_bank4_cache_offset;
+	unsigned int md1_ccb_size = CCB_DATA_BUF_SIZE;
+	unsigned char * ccb_data_buf = NULL;
+
+	unsigned char *cacheable_buf = NULL;
+	unsigned int cacheable_buf_sz = 0;
+	unsigned int i;
+
+#if WITH_GZ_MD_SHAREMEM
+	unsigned int mtee_support = 1;
+#endif
+
+	ALWAYS_LOG("smem_info.base_addr: %x\n", (unsigned int)smem_info.base_addr);
+
+	/* cacheable memory start: */
+	md1_ccb_cap_gear = get_ccb_gear_val();
+	md1_ccb_size = get_ccb_size_from_gear_id(md1_ccb_cap_gear);
+	set_gear_id_list();
+	ALWAYS_LOG("allocate ccb data buffer0x%x\n", md1_ccb_size);
+	if (insert_ccci_tag_inf("ccb_gear_id", (char*)&md1_ccb_cap_gear, sizeof(unsigned int)) < 0)
+		ALWAYS_LOG("insert ccb_gear_id fail\n");
+
+	if (udc_support_at_img) {
+		udc_size.noncache_size = CCCI_SMEM_SIZE_UDC_NONCACHE;
+		udc_size.cache_size = CCCI_SMEM_SIZE_UDC_CACHE;
+	}
+
+	for (i = 0; i < sizeof(csmem_layout)/sizeof(csmem_item_t); i++) {
+		switch (csmem_layout[i].item_cnt) {
+		case SMEM_USER_RAW_MD_CONSYS:
+			csmem_layout[i].csmem_buffer_size = consys_size_at_img;
+			break;
+		case SMEM_USER_NON_PADDING:
+			if (i != (sizeof(csmem_layout)/sizeof(csmem_item_t) - 1))
+				csmem_layout[i].csmem_buffer_size =
+					((cacheable_buf_sz + (0x100000 - 1))&(~(0x100000 - 1)))
+					- cacheable_buf_sz;
+			else
+				csmem_layout[i].csmem_buffer_size = 0;
+			break;
+		case SMEM_USER_CCB_START:
+			csmem_layout[i].csmem_buffer_size = md1_ccb_size;
+			break;
+		default:
+			break;
+		}
+		if (csmem_layout[i].item_cnt == SMEM_USER_RAW_UDC_DESCTAB)
+			csmem_layout[i].csmem_buffer_size = udc_size.cache_size;
+		cacheable_buf_sz += csmem_layout[i].csmem_buffer_size;
+		ALWAYS_LOG("%s:cacheable_buf_sz=0x%x,item=%d,size=0x%x\n",
+			__func__, cacheable_buf_sz, csmem_layout[i].item_cnt, csmem_layout[i].csmem_buffer_size);
+	}
+
+	if (cacheable_buf_sz != 0)
+		cacheable_buf = ccci_request_named_mem("ap_md_c_smem", cacheable_buf_sz);
+
+	if (cacheable_buf == NULL) {
+		csmem_info.csmem_buffer_addr = 0;
+		csmem_info.csmem_buffer_size = 0;
+		csmem_info.csmem_buffer_size = 0;
+		csmem_info.item_cnt = 0;
+
+		ccb_info.ccb_data_buffer_addr = 0;
+		ccb_info.ccb_data_buffer_size = 0;
+		ALWAYS_LOG("allocate ccb data buffer share memory fail\n");
+	} else {
+		csmem_info.csmem_buffer_addr = (unsigned long long)((unsigned long)cacheable_buf);
+		csmem_info.md_offset = MAX_SMEM_SIZE - CACHABLE_SMEM_MAX_SIZE;
+		csmem_info.csmem_buffer_size = cacheable_buf_sz;
+		csmem_info.item_cnt = sizeof(csmem_layout)/sizeof(csmem_item_t);
+
+		ALWAYS_LOG("cache_buffer_addr: %x\n", (unsigned int)csmem_info.csmem_buffer_addr);
+		ALWAYS_LOG("cache_buffer_size: %x\n", csmem_info.csmem_buffer_size);
+		ALWAYS_LOG("cache_buffer_itm_cnt: %x\n", (unsigned int)csmem_info.item_cnt);
+
+		for (i = 0; i < sizeof(csmem_layout)/sizeof(csmem_item_t); i++) {
+			if (i == 0) {
+				csmem_layout[0].csmem_buffer_addr =
+					csmem_info.csmem_buffer_addr;
+				csmem_layout[0].md_offset = 0;
+			} else {
+				cacheable_buf = (void *)(unsigned long)(
+					csmem_layout[i - 1].csmem_buffer_addr +
+					csmem_layout[i - 1].csmem_buffer_size);
+				csmem_layout[i].csmem_buffer_addr =
+					(unsigned long long)((unsigned long)cacheable_buf);
+
+				csmem_layout[i].md_offset =
+					csmem_layout[i - 1].md_offset +
+					csmem_layout[i - 1].csmem_buffer_size;
+			}
+			if (csmem_layout[i].item_cnt == SMEM_USER_CCB_START)
+				ccb_data_buf = (void *)(unsigned long)csmem_layout[i].csmem_buffer_addr;
+		}
+
+		if (insert_ccci_tag_inf("md1_bank4_cache_info", (char *)&csmem_info,
+			sizeof(csmem_info)) < 0)
+			ALWAYS_LOG("insert md1_smem_cahce_info fail\n");
+		if (insert_ccci_tag_inf("md1_bank4_cache_layout", (char *)&csmem_layout,
+			sizeof(csmem_layout)) < 0)
+			ALWAYS_LOG("insert md1_smem_cahce_layout fail\n");
+
+		for (i = 0; i < sizeof(csmem_layout)/sizeof(csmem_item_t); i++) {
+			ALWAYS_LOG("cache[%u]_buffer_addr: %x\n", i,
+				(unsigned int)csmem_layout[i].csmem_buffer_addr);
+			ALWAYS_LOG("cache[%u]_buffer_offset: %x\n", i,
+				(unsigned int)csmem_layout[i].md_offset);
+			ALWAYS_LOG("cache[%u]_buffer_size: %x\n", i,
+				csmem_layout[i].csmem_buffer_size);
+		}
+
+
+		//ccb_data_buf = cacheable_buf + SMEM_MD_CONSYS_SIZE;
+		ccb_info.ccb_data_buffer_addr = (unsigned long long)((unsigned long)ccb_data_buf);
+		ccb_info.ccb_data_buffer_size = md1_ccb_size;
+
+		md1_bank4_cache_offset = 128 * 1024 * 1024;
+		if (insert_ccci_tag_inf("md1_smem_cahce_offset", (char*)&md1_bank4_cache_offset,
+				sizeof(md1_bank4_cache_offset)) < 0)
+			ALWAYS_LOG("insert md1_smem_cahce_offset fail\n");
+
+		if (insert_ccci_tag_inf("ccb_info", (char*)&ccb_info, sizeof(ccb_layout_t)) < 0)
+			ALWAYS_LOG("insert ccb_info fail\n");
+
+		ALWAYS_LOG("ccb_info.ccb_data_buffer_addr: %x\n", (unsigned int)ccb_info.ccb_data_buffer_addr);
+		ALWAYS_LOG("ccb_info.ccb_data_buffer_size: %x\n", ccb_info.ccb_data_buffer_size);
+
+		if (insert_ccci_tag_inf("udc_layout", (char*)&udc_size,
+			sizeof(struct _udc_info)) < 0)
+			ALWAYS_LOG("insert udc_layout fail\n");
+		ALWAYS_LOG("udc_noncache_size: 0x%x,udc_cache_size: 0x%x\n",
+			udc_size.noncache_size, udc_size.cache_size);
+	}
+	/* cacheable memory End */
+
+	ALWAYS_LOG("smem_info.total_smem_size: %x\n", smem_info.total_smem_size);
+
+	/* insert share memory layout to lk info */
+	if (insert_ccci_tag_inf("smem_layout", (char*)&smem_info, sizeof(smem_layout_t)) < 0)
+		ALWAYS_LOG("insert smem_layout fail\n");
+
+	ALWAYS_LOG("md1 phy capture size: %x\n", md1_phy_cap_size);
+	if (insert_ccci_tag_inf("md1_phy_cap", (char*)&md1_phy_cap_size, sizeof(md1_phy_cap_size)) < 0)
+		ALWAYS_LOG("insert md1_phy_cap fail\n");
+
+	/* slot 5 */
+#if WITH_GZ_MD_SHAREMEM
+	if (g_boot_arg->gz_md_shm_pa && g_boot_arg->gz_md_shm_sz) {
+		ALWAYS_LOG("mtee.base_addr: 0x%x, 0x%x\n",
+			(unsigned int)g_boot_arg->gz_md_shm_pa, g_boot_arg->gz_md_shm_sz);
+		if (insert_ccci_tag_inf("mtee_support", (char *)&mtee_support,
+				sizeof(mtee_support)) < 0)
+			ALWAYS_LOG("insert mtee_support fail\n");
+	}
+#endif
+
+	return (int)smem_info.total_smem_size;
+}
 
 /***************************************************************************************************
 ** HW remap section
@@ -93,7 +583,7 @@ static int is_4gb_ddr_support_en(void)
 /*-------- Register base part -------------------------------*/
 /* HW remap for MD1 */
 
-#define INFRA_AO_BASE   (0x10001000)
+#define INFRA_AO_BASE	(0x10001000)
 /* -- MD1 Bank 0 */
 #define MD1_BANK0_MAP0 (INFRA_AO_BASE + 0x300)
 #define MD1_BANK0_MAP1 (INFRA_AO_BASE + 0x304)
@@ -141,22 +631,22 @@ static int md_mem_ro_rw_remapping(unsigned int md_id, unsigned long long addr)
 
 	/* For MDx_BANK0_MAP0 */
 	write_val = (((md_img_start_addr >> 24) | 0x1) & 0x3FF)
-	            + ((((md_img_start_addr + 0x2000000*1) >> 8) | 1<<16) & 0x3FF0000);
+		+ ((((md_img_start_addr + 0x2000000*1) >> 8) | 1<<16) & 0x3FF0000);
 	DRV_WriteReg32(hw_remapping_bank0_map0, write_val);
 	ALWAYS_LOG("BANK0_MAP0 value:0x%X\n", DRV_Reg32(hw_remapping_bank0_map0));
 	/* For MDx_BANK0_MAP1 */
 	write_val = ((((md_img_start_addr + 0x2000000*2) >> 24) | 0x1) & 0x3FF)
-	            + ((((md_img_start_addr + 0x2000000*3) >> 8) | 1<<16) & 0x3FF0000);
+		+ ((((md_img_start_addr + 0x2000000*3) >> 8) | 1<<16) & 0x3FF0000);
 	DRV_WriteReg32(hw_remapping_bank0_map1, write_val);
 	ALWAYS_LOG("BANK0_MAP1 value:0x%X\n", DRV_Reg32(hw_remapping_bank0_map1));
 	/* For MDx_BANK0_MAP2 */
 	write_val = ((((md_img_start_addr + 0x2000000*4) >> 24) | 0x1) & 0x3FF)
-	            + ((((md_img_start_addr + 0x2000000*5) >> 8) | 1<<16) & 0x3FF0000);
+		+ ((((md_img_start_addr + 0x2000000*5) >> 8) | 1<<16) & 0x3FF0000);
 	DRV_WriteReg32(hw_remapping_bank0_map2, write_val);
 	ALWAYS_LOG("BANK0_MAP2 value:0x%X\n", DRV_Reg32(hw_remapping_bank0_map2));
 	/* For MDx_BANK0_MAP3 */
 	write_val = ((((md_img_start_addr + 0x2000000*6) >> 24) | 0x1) & 0x3FF)
-	            + ((((md_img_start_addr + 0x2000000*7) >> 8) | 1<<16) & 0x3FF0000);
+		+ ((((md_img_start_addr + 0x2000000*7) >> 8) | 1<<16) & 0x3FF0000);
 	DRV_WriteReg32(hw_remapping_bank0_map3, write_val);
 	ALWAYS_LOG("BANK0_MAP3 value:0x%X\n", DRV_Reg32(hw_remapping_bank0_map3));
 
@@ -164,21 +654,21 @@ static int md_mem_ro_rw_remapping(unsigned int md_id, unsigned long long addr)
 	/* For 256~512MB */
 	if (md_id == MD_SYS1) {
 		write_val = ((((md_img_start_addr + 0x2000000*8) >> 24) | 0x1) & 0x3FF)
-		            + ((((md_img_start_addr + 0x2000000*9) >> 8) | 1<<16) & 0x3FF0000);
+			+ ((((md_img_start_addr + 0x2000000*9) >> 8) | 1<<16) & 0x3FF0000);
 		DRV_WriteReg32(MD1_BANK1_MAP0, write_val);
 		ALWAYS_LOG("BANK1_MAP0 value:0x%X\n", DRV_Reg32(MD1_BANK1_MAP0));
 
 		write_val = ((((md_img_start_addr + 0x2000000*10) >> 24) | 0x1) & 0x3FF)
-		            + ((((md_img_start_addr + 0x2000000*11) >> 8) | 1<<16) & 0x3FF0000);
+			+ ((((md_img_start_addr + 0x2000000*11) >> 8) | 1<<16) & 0x3FF0000);
 		DRV_WriteReg32(MD1_BANK1_MAP1, write_val);
 		ALWAYS_LOG("BANK1_MAP1 value:0x%X\n", DRV_Reg32(MD1_BANK1_MAP1));
 		write_val = ((((md_img_start_addr + 0x2000000*12) >> 24) | 0x1) & 0x3FF)
-		            + ((((md_img_start_addr + 0x2000000*13) >> 8) | 1<<16) & 0x3FF0000);
+			+ ((((md_img_start_addr + 0x2000000*13) >> 8) | 1<<16) & 0x3FF0000);
 		DRV_WriteReg32(MD1_BANK1_MAP2, write_val);
 		ALWAYS_LOG("BANK1_MAP2 value:0x%X\n", DRV_Reg32(MD1_BANK1_MAP2));
 
 		write_val = ((((md_img_start_addr + 0x2000000*14) >> 24) | 0x1) & 0x3FF)
-		            + ((((md_img_start_addr + 0x2000000*15) >> 8) | 1<<16) & 0x3FF0000);
+		+ ((((md_img_start_addr + 0x2000000*15) >> 8) | 1<<16) & 0x3FF0000);
 		DRV_WriteReg32(MD1_BANK1_MAP3, write_val);
 		ALWAYS_LOG("BANK1_MAP3 value:0x%X\n", DRV_Reg32(MD1_BANK1_MAP3));
 	}
@@ -209,66 +699,66 @@ static int md_bank4_remapping_by_slot(unsigned int md_id, unsigned long long add
 			return -1;
 	}
 
-	switch (slot) {
-		case 0:
-			curr_val = DRV_Reg32(hw_remapping_bank4_map0);
-			curr_val &= ~0x3FF;
-			curr_val |= (((addr >> 24) | 0x1) & 0x3FF);
-			DRV_WriteReg32(hw_remapping_bank4_map0, curr_val);
-			ALWAYS_LOG("BANK4_MAP0 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map0));
-			break;
-		case 1:
-			curr_val = DRV_Reg32(hw_remapping_bank4_map0);
-			curr_val &= ~0x3FF0000;
-			curr_val |= (((addr >> 8) | (1<<16)) & 0x3FF0000);
-			DRV_WriteReg32(hw_remapping_bank4_map0, curr_val);
-			ALWAYS_LOG("BANK4_MAP0 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map0));
-			break;
-		case 2:
-			curr_val = DRV_Reg32(hw_remapping_bank4_map1);
-			curr_val &= ~0x3FF;
-			curr_val |= (((addr >> 24) | 0x1) & 0x3FF);
-			DRV_WriteReg32(hw_remapping_bank4_map1, curr_val);
-			ALWAYS_LOG("BANK4_MAP1 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map1));
-			break;
-		case 3:
-			curr_val = DRV_Reg32(hw_remapping_bank4_map1);
-			curr_val &= ~0x3FF0000;
-			curr_val |= (((addr >> 8) | (1<<16)) & 0x3FF0000);
-			DRV_WriteReg32(hw_remapping_bank4_map1, curr_val);
-			ALWAYS_LOG("BANK4_MAP1 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map1));
-			break;
-		case 4:
-			curr_val = DRV_Reg32(hw_remapping_bank4_map2);
-			curr_val &= ~0x3FF;
-			curr_val |= (((addr >> 24) | 0x1) & 0x3FF);
-			DRV_WriteReg32(hw_remapping_bank4_map2, curr_val);
-			ALWAYS_LOG("BANK4_MAP2 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map2));
-			break;
-		case 5:
-			curr_val = DRV_Reg32(hw_remapping_bank4_map2);
-			curr_val &= ~0x3FF0000;
-			curr_val |= (((addr >> 8) | (1<<16)) & 0x3FF0000);
-			DRV_WriteReg32(hw_remapping_bank4_map2, curr_val);
-			ALWAYS_LOG("BANK4_MAP2 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map2));
-			break;
-		case 6:
-			curr_val = DRV_Reg32(hw_remapping_bank4_map3);
-			curr_val &= ~0x3FF;
-			curr_val |= (((addr >> 24) | 0x1) & 0x3FF);
-			DRV_WriteReg32(hw_remapping_bank4_map3, curr_val);
-			ALWAYS_LOG("BANK4_MAP3 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map3));
-			break;
-		case 7:
-			curr_val = DRV_Reg32(hw_remapping_bank4_map3);
-			curr_val &= ~0x3FF0000;
-			curr_val |= (((addr >> 8) | (1<<16)) & 0x3FF0000);
-			DRV_WriteReg32(hw_remapping_bank4_map3, curr_val);
-			ALWAYS_LOG("BANK4_MAP3 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map3));
-			break;
-		default:
-			ALWAYS_LOG("Invalid slot id:%d\n", slot);
-			return -1;
+	switch(slot) {
+	case 0:
+		curr_val = DRV_Reg32(hw_remapping_bank4_map0);
+		curr_val &= ~0x3FF;
+		curr_val |= (((addr >> 24) | 0x1) & 0x3FF);
+		DRV_WriteReg32(hw_remapping_bank4_map0, curr_val);
+		ALWAYS_LOG("BANK4_MAP0 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map0));
+		break;
+	case 1:
+		curr_val = DRV_Reg32(hw_remapping_bank4_map0);
+		curr_val &= ~0x3FF0000;
+		curr_val |= (((addr >> 8) | (1<<16)) & 0x3FF0000);
+		DRV_WriteReg32(hw_remapping_bank4_map0, curr_val);
+		ALWAYS_LOG("BANK4_MAP0 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map0));
+		break;
+	case 2:
+		curr_val = DRV_Reg32(hw_remapping_bank4_map1);
+		curr_val &= ~0x3FF;
+		curr_val |= (((addr >> 24) | 0x1) & 0x3FF);
+		DRV_WriteReg32(hw_remapping_bank4_map1, curr_val);
+		ALWAYS_LOG("BANK4_MAP1 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map1));
+		break;
+	case 3:
+		curr_val = DRV_Reg32(hw_remapping_bank4_map1);
+		curr_val &= ~0x3FF0000;
+		curr_val |= (((addr >> 8) | (1<<16)) & 0x3FF0000);
+		DRV_WriteReg32(hw_remapping_bank4_map1, curr_val);
+		ALWAYS_LOG("BANK4_MAP1 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map1));
+		break;
+	case 4:
+		curr_val = DRV_Reg32(hw_remapping_bank4_map2);
+		curr_val &= ~0x3FF;
+		curr_val |= (((addr >> 24) | 0x1) & 0x3FF);
+		DRV_WriteReg32(hw_remapping_bank4_map2, curr_val);
+		ALWAYS_LOG("BANK4_MAP2 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map2));
+		break;
+	case 5:
+		curr_val = DRV_Reg32(hw_remapping_bank4_map2);
+		curr_val &= ~0x3FF0000;
+		curr_val |= (((addr >> 8) | (1<<16)) & 0x3FF0000);
+		DRV_WriteReg32(hw_remapping_bank4_map2, curr_val);
+		ALWAYS_LOG("BANK4_MAP2 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map2));
+		break;
+	case 6:
+		curr_val = DRV_Reg32(hw_remapping_bank4_map3);
+		curr_val &= ~0x3FF;
+		curr_val |= (((addr >> 24) | 0x1) & 0x3FF);
+		DRV_WriteReg32(hw_remapping_bank4_map3, curr_val);
+		ALWAYS_LOG("BANK4_MAP3 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map3));
+		break;
+	case 7:
+		curr_val = DRV_Reg32(hw_remapping_bank4_map3);
+		curr_val &= ~0x3FF0000;
+		curr_val |= (((addr >> 8) | (1<<16)) & 0x3FF0000);
+		DRV_WriteReg32(hw_remapping_bank4_map3, curr_val);
+		ALWAYS_LOG("BANK4_MAP3 value:0x%X\n", DRV_Reg32(hw_remapping_bank4_map3));
+		break;
+	default:
+		ALWAYS_LOG("Invalid slot id:%d\n", slot);
+		return -1;
 	}
 
 	return 0;
@@ -276,11 +766,22 @@ static int md_bank4_remapping_by_slot(unsigned int md_id, unsigned long long add
 
 static int md_smem_rw_remapping(unsigned int md_id, unsigned long long addr)
 {
-	unsigned int i;
+	unsigned int i, csmem_32M_cnt;
 	ALWAYS_LOG("---> Map 0x40000000 to 0x%llx for MD%d\n", addr, md_id+1);
+	csmem_32M_cnt = 8 - CACHABLE_SMEM_MAX_SIZE/(32*1024*1024);
 
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < csmem_32M_cnt; i++)
 		md_bank4_remapping_by_slot(md_id, addr + 0x2000000*i, i);
+
+	ALWAYS_LOG("---> Map 0x40000000+0x%x to 0x%llx for MD%d\n", csmem_info.md_offset,
+		csmem_info.csmem_buffer_addr, md_id+1);
+	for (i = csmem_32M_cnt; i < 7; i++)
+		md_bank4_remapping_by_slot(md_id, csmem_info.csmem_buffer_addr + 0x2000000*(i-csmem_32M_cnt), i);
+#if WITH_GZ_MD_SHAREMEM
+	if (g_boot_arg->gz_md_shm_pa && g_boot_arg->gz_md_shm_sz) {
+		md_bank4_remapping_by_slot(MD_SYS1, g_boot_arg->gz_md_shm_pa, 7);
+	}
+#endif
 
 	return 0;
 }
@@ -320,21 +821,19 @@ typedef struct _mpu_cfg {
 	int relate_region;
 } mpu_cfg_t;
 
-#define MPU_REGION_ID_MD1_ROM           13
-#define MPU_REGION_ID_MD_DSP1           14 /*DSP RO*/
-#define MPU_REGION_ID_MD_DSP2           15 /*DSP RW*/
-#define MPU_REGION_ID_MD_DRDI           16
-#define MPU_REGION_ID_MD1_MCURW_HWRW    17
-#define MPU_REGION_ID_MD1_MCURW_HWRO    18
-#define MPU_REGION_ID_MD1_MCURO_HWRW    19
-/* #define MPU_REGION_ID_PADDING1          15 */
+#define MPU_REGION_ID_MD1_ROM          11
+#define MPU_REGION_ID_MD_DSP1           12 /*DSP RO*/
+#define MPU_REGION_ID_MD_DSP2           13 /*DSP RW*/
+#define MPU_REGION_ID_MD_DRDI           14
+#define MPU_REGION_ID_MD1_MCURW_HWRW    15
+#define MPU_REGION_ID_MD1_MCURW_HWRO    16
+#define MPU_REGION_ID_MD1_MCURO_HWRW    17
+#define MPU_REGION_ID_PADDING1          19
 #define MPU_REGION_ID_PADDING2          20
-#define MPU_REGION_ID_PADDING3          21
-#define MPU_REGION_ID_PADDING4          22
-/*  #define MPU_REGION_ID_PADDING5          19*/
-#define MPU_REGION_ID_MD_PROTECT        30
-#define MPU_REGION_ID_MD1_CCB           23
-#define MPU_REGION_ID_MD1_SMEM          24
+#define MPU_REGION_ID_MD_PROTECT        22
+#define MPU_REGION_ID_MD_CONSYS       23
+#define MPU_REGION_ID_MD1_CCB           24
+#define MPU_REGION_ID_MD1_SMEM          25
 
 #define MPU_REGION_ID_AP                31
 #define MPU_REGION_ID_TOTAL_NUM         (MPU_REGION_ID_AP + 1)
@@ -346,49 +845,52 @@ typedef struct _mpu_cfg {
 
 static const mpu_att_t mpu_att_default[MPU_REGION_ID_TOTAL_NUM][MPU_MDOMAIN_ID_TOTAL_NUM] = {
 	/*===================================================================================================================*/
-	/* No |  | D0(AP)    | D1(Rsv)      | D2(CONN) | D3(SCP)  | D4(MM)       | D5(Rsv )      | D6(MFG)      | D7(Rsv)
-	    |D8(Rsv)   | D9(MD1)     | D10-D14(Rsv)              | D15(MDHW)  |*/
-	/*--------------+----------------------------------------------------------------------------------------------------*/
+	/* No |  | D0(AP)    | D1(MD1)      | D2(CONN) | D3(SCP)  | D4(MM)       | D5(Rsv )      | D6(MFG)      | D7(MDHW)
+		|D8(SSPM)	|D9(SPM) 	|D10(ADSP)   | D11-15(Rsv) */
+	/*--------------+-----------------------------------------------------------------------------------------------------------------------*/
 	/* 0*/{}, /*Secure OS*/
 	/* 1*/{}, /*ATF*/
 	/* 2*/{}, /*Secure Memory*/
 	/* 3*/{}, /*Tinysys-SSPM ROM*/
 	/* 4*/{}, /*Tinysys-SSPM share buffer*/
-	/* 5*/{}, /*Trusted UI*/
-	/* 6*/{}, /*AMMS*/
-	/* 7*/{}, /*AMMS*/
-	/* 8*/{}, /*Security CCCI share memory*/
-	/* 9*/{}, /*SDSP/TEE*/
-	/*10*/{}, /*Tinysys*/
-	/*11*/{}, /*Tinysys*/
-	/*12*/{}, /*AMMS*/
-	/*13*/{ SEC_R_NSEC_R,   SEC_R_NSEC_R,  [2 ... 6] = FORBIDDEN, SEC_R_NSEC_R,     [8 ... 15] = FORBIDDEN},
-	/*14*/{ SEC_R_NSEC_R,   SEC_R_NSEC_R,  [2 ... 6] = FORBIDDEN, SEC_R_NSEC_R,     [8 ... 15] = FORBIDDEN},
+	/* 5*/{}, /*Tinysys-SCP ROM*/
+	/* 6*/{}, /*Tinysys-SCP share buffer*/
+	/* 7*/{}, /*Trusted UI*/
+	/* 8*/{}, /*AMMS*/
+	/* 9*/{}, /*AMMS*/
+	/*10*/{}, /*Security CCCI share*/
+	/*11*/{ SEC_R_NSEC_R,   SEC_R_NSEC_R,  [2 ... 6] = FORBIDDEN, SEC_R_NSEC_R,     [8 ... 15] = FORBIDDEN},
+	/*12*/{ SEC_R_NSEC_R,   SEC_R_NSEC_R,  [2 ... 6] = FORBIDDEN, SEC_R_NSEC_R,     [8 ... 15] = FORBIDDEN},
+	/*13*/{ SEC_R_NSEC_R,   NO_PROTECTION, [2 ... 6] = FORBIDDEN, NO_PROTECTION,    [8 ... 15] = FORBIDDEN},
+	/*14*/{ SEC_R_NSEC_R,   SEC_R_NSEC_R, [2 ... 6] = FORBIDDEN, SEC_R_NSEC_R,    [8 ... 15] = FORBIDDEN}, /*DRDI*/
 	/*15*/{ SEC_R_NSEC_R,   NO_PROTECTION, [2 ... 6] = FORBIDDEN, NO_PROTECTION,    [8 ... 15] = FORBIDDEN},
-	/*16*/{ SEC_R_NSEC_R,   SEC_R_NSEC_R, [2 ... 6] = FORBIDDEN, SEC_R_NSEC_R,    [8 ... 15] = FORBIDDEN}, /*DRDI*/
-	/*17*/{ SEC_R_NSEC_R,   NO_PROTECTION, [2 ... 6] = FORBIDDEN, NO_PROTECTION,    [8 ... 15] = FORBIDDEN},
-	/*18*/{ SEC_R_NSEC_R,   NO_PROTECTION, [2 ... 6] = FORBIDDEN, SEC_R_NSEC_R,     [8 ... 15] = FORBIDDEN},
-	/*19*/{ SEC_R_NSEC_R,   SEC_R_NSEC_R,  [2 ... 6] = FORBIDDEN, NO_PROTECTION,    [8 ... 15] = FORBIDDEN},
+	/*16*/{ SEC_R_NSEC_R,   NO_PROTECTION, [2 ... 6] = FORBIDDEN, SEC_R_NSEC_R,     [8 ... 15] = FORBIDDEN},
+	/*17*/{ SEC_R_NSEC_R,   SEC_R_NSEC_R,  [2 ... 6] = FORBIDDEN, NO_PROTECTION,    [8 ... 15] = FORBIDDEN},
+	/*18*/{ SEC_R_NSEC_R,   FORBIDDEN,     [2 ... 6] = FORBIDDEN, FORBIDDEN,    [8 ... 15] = FORBIDDEN}, /* WIFI Driver */
+	/*19*/{ SEC_R_NSEC_R,   FORBIDDEN,     [2 ... 6] = FORBIDDEN, FORBIDDEN,    [8 ... 15] = FORBIDDEN},
 	/*20*/{ SEC_R_NSEC_R,   FORBIDDEN,     [2 ... 6] = FORBIDDEN, FORBIDDEN,    [8 ... 15] = FORBIDDEN},
-	/*21*/{ SEC_R_NSEC_R,   FORBIDDEN,     [2 ... 6] = FORBIDDEN, FORBIDDEN,    [8 ... 15] = FORBIDDEN},
-	/*22*/{ SEC_R_NSEC_R,   FORBIDDEN,     [2 ... 6] = FORBIDDEN, FORBIDDEN,    [8 ... 15] = FORBIDDEN},
-	/*23*/{ NO_PROTECTION,  NO_PROTECTION, [2 ... 6] = FORBIDDEN, NO_PROTECTION,    [8 ... 15] = FORBIDDEN},
-	/*24*/{ NO_PROTECTION,  NO_PROTECTION, FORBIDDEN, NO_PROTECTION,[4 ... 6] = FORBIDDEN, NO_PROTECTION,    [8 ... 15] = FORBIDDEN},
-	/*25*/{}, /*Set in LK MD Padding2*/
-	/*26*/{}, /*Set in LK MD Padding3*/
-	/*27*/{}, /*Set in LK MD Padding4*/
-	/*28*/{}, /*Set in LK MD Padding5*/
-	/*29*/{}, /*Set in LK MD Protect*/
-	/*30*/{ NO_PROTECTION,  SEC_R_NSEC_R,  [2 ... 3] = FORBIDDEN, NO_PROTECTION, FORBIDDEN, SEC_R_NSEC_RW,
+	/*21*/{}, /* VPU */
+	/*22*/{
+		NO_PROTECTION,  SEC_R_NSEC_R,  [2 ... 3] = FORBIDDEN, NO_PROTECTION, FORBIDDEN, SEC_R_NSEC_RW,
 		[7 ... 15] = FORBIDDEN
 	},
+	/*23*/{ SEC_R_NSEC_R,   NO_PROTECTION, NO_PROTECTION, [3 ... 15] = FORBIDDEN},/*MD-Consys Direct Path*/
+	/*24*/{ NO_PROTECTION,  NO_PROTECTION, NO_PROTECTION, [3 ... 6] = FORBIDDEN, NO_PROTECTION, FORBIDDEN, FORBIDDEN,
+		NO_PROTECTION, [11 ... 15] = FORBIDDEN},
+	/*25*/{ NO_PROTECTION,  NO_PROTECTION, FORBIDDEN, NO_PROTECTION,[4 ... 6] = FORBIDDEN, NO_PROTECTION,
+		[8 ... 15] = FORBIDDEN},
+	/*26*/{}, /*WIFI EMI FW*/
+	/*27*/{}, /*WMT*/
+	/*28*/{}, /*ADSP*/
+	/*29*/{}, /*GPS offload*/
+	/*30*/{}, /*Set in LK MD dynamic*/
 	/*31*/{
 		NO_PROTECTION,  FORBIDDEN,  [2 ... 3] = FORBIDDEN, NO_PROTECTION, FORBIDDEN, SEC_R_NSEC_RW,
-		[7 ... 15] = FORBIDDEN
+		FORBIDDEN, NO_PROTECTION, NO_PROTECTION, [10 ... 15] = FORBIDDEN
 	},
 };
 
-#define MPU_STR_BUF_SIZE    64
+#define MPU_STR_BUF_SIZE	64
 
 static void get_mpu_attr_str(int lock, unsigned int apc[EMI_MPU_DGROUP_NUM], char buf[], int size)
 {
@@ -412,9 +914,8 @@ static const unsigned char region_mapping_at_hdr_md1[] = {
 	MPU_REGION_ID_MD1_MCURW_HWRW
 };
 
-static const int free_mpu_region[] = {MPU_REGION_ID_PADDING2,
-                                      MPU_REGION_ID_PADDING3, MPU_REGION_ID_PADDING4, MPU_REGION_ID_MD_PROTECT, -1
-                                     };
+static const int free_mpu_region[] = {
+	MPU_REGION_ID_PADDING1, MPU_REGION_ID_PADDING2, MPU_REGION_ID_MD_PROTECT, -1};
 static int curr_free_mpu_idx;
 static int get_free_mpu_region(void)
 {
@@ -433,8 +934,8 @@ static int get_md_protect_mpu_region(void)
 	int last_index;
 
 	last_index = (int)(sizeof(free_mpu_region)/sizeof(int)) -1;
-	if (free_mpu_region[last_index] < 0)    /*free region end by -1*/
-		last_index--;   /*make sure it is index of last valid region*/
+	if (free_mpu_region[last_index] < 0)	/*free region end by -1*/
+		last_index--;	/*make sure it is index of last valid region*/
 
 	if (curr_free_mpu_idx > last_index)
 		return -LD_ERR_PLAT_MPU_REGION_EMPTY;
@@ -526,6 +1027,7 @@ static void ccci_mem_access_cfg(mpu_cfg_t *mpu_cfg_list, int clear)
 				curr->start, curr->end, curr->region, buf);
 		}
 	}
+
 #endif
 }
 
@@ -534,48 +1036,6 @@ int plat_get_padding_mpu_num(void)
 {
 	return (int)(sizeof(free_mpu_region)/sizeof(unsigned int)) - 1;
 }
-
-/*---------------------------------------------------------------------------------------------------*/
-/* Global variable for share memory                                                                  */
-/*---------------------------------------------------------------------------------------------------*/
-static unsigned int ap_md1_smem_size_at_lk_env;
-static unsigned int md1_md3_smem_size_at_lk_env;
-static unsigned int ap_md3_smem_size_at_lk_env;
-
-static unsigned int amms_pos_size_at_img;
-static unsigned int ap_md1_smem_size_at_img;
-static unsigned int udc_support_at_img;
-
-
-static unsigned int amms_pos_offset;
-
-#define AP_MD1_SMEM_SIZE    0x100000
-#define MAX_SMEM_SIZE       0x4000000 //history: 6M-->256M-->64M
-typedef struct _smem_layout {
-	unsigned long long base_addr;
-	unsigned int ap_md1_smem_offset;
-	unsigned int ap_md1_smem_size;
-	unsigned int ap_md3_smem_offset;
-	unsigned int ap_md3_smem_size;
-	unsigned int md1_md3_smem_offset;
-	unsigned int md1_md3_smem_size;
-	unsigned int total_smem_size;
-} smem_layout_t;
-static smem_layout_t smem_info;
-
-typedef struct _ccb_layout {
-	unsigned long long ccb_data_buffer_addr;
-	unsigned int ccb_data_buffer_size;
-} ccb_layout_t;
-static ccb_layout_t ccb_info;
-
-unsigned int md1_phy_cap_size;
-
-struct _udc_info {
-	unsigned int noncache_size;
-	unsigned int cache_size;
-};
-static struct _udc_info udc_size;
 
 void plat_notify_secure(unsigned long base_addr)
 {
@@ -603,7 +1063,6 @@ int plat_apply_hw_remap_for_md_smem(void *addr, int size)
 	** actual setting will do later
 	*/
 	smem_info.base_addr = (unsigned long long)((unsigned long)addr);
-	//plat_amms_pos_notify_secure(addr);
 	return 0;
 }
 
@@ -645,10 +1104,18 @@ int get_ccci_md_view_smem_addr_size(unsigned int user_id,
 void plat_post_hdr_info(void* hdr, int ver, int id)
 {
 	if (id == MD_SYS1) {
-		ap_md1_smem_size_at_img = ((struct md_check_header_v6*)hdr)->ap_md_smem_size;
-		udc_support_at_img = ((struct md_check_header_v6*)hdr)->udc_support;
+		ap_md1_smem_size_at_img =
+			((struct md_check_header_v6*)hdr)->ap_md_smem_size;
+		//parsing check-header: AMMS POS, CONSYS
 		amms_pos_size_at_img =
-		((struct md_check_header_v6*)hdr)->amms_pos_size;
+			((struct md_check_header_v6*)hdr)->amms_pos_size;
+		consys_size_at_img =
+			((struct md_check_header_v6*)hdr)->consys_size;
+		udc_support_at_img =
+			((struct md_check_header_v6*)hdr)->udc_support;
+		ALWAYS_LOG("[ccci]parse check-header: amms_pos_size = 0x%x,\
+			consys_size = 0x%x, udc_support = %d\n", amms_pos_size_at_img,
+			consys_size_at_img, udc_support_at_img);
 	}
 }
 
@@ -837,262 +1304,49 @@ int plat_send_mpu_info_to_platorm(void *p_md_ld_info, void *p_mem_info)
 	return 0;
 }
 
-static void set_ccb_gear_val(unsigned int gear_id)
+
+#ifdef MPU_REGION_ID_MD_CONSYS
+static void emi_mpu_region_setting(unsigned int region, unsigned long long start, unsigned long long end)
 {
-	int ret;
-	char env_buf[12];
+#ifdef ENABLE_EMI_PROTECTION
+	struct emi_region_info_t region_info;
+	char buf[MPU_STR_BUF_SIZE];
 
-	memset(env_buf, 0, sizeof(env_buf));
-	snprintf(env_buf, sizeof(env_buf), "%u", gear_id);
-	ret = set_env("md1_ccb_cap_gear", env_buf);
-	if (ret < 0) {
-		ALWAYS_LOG("set env[md1_ccb_cap_gear]fail, ret=%d\n", ret);
-		assert(0);
-	} else
-		ALWAYS_LOG("set env[md1_ccb_cap_gear]%d\n", gear_id);
-}
+	SET_ACCESS_PERMISSION(region_info.apc, 0,
+		mpu_att_default[region][15], mpu_att_default[region][14],
+		mpu_att_default[region][13], mpu_att_default[region][12],
+		mpu_att_default[region][11], mpu_att_default[region][10],
+		mpu_att_default[region][9], mpu_att_default[region][8],
+		mpu_att_default[region][7], mpu_att_default[region][6],
+		mpu_att_default[region][5], mpu_att_default[region][4],
+		mpu_att_default[region][3], mpu_att_default[region][2],
+		mpu_att_default[region][1], mpu_att_default[region][0]);
 
-static unsigned int get_ccb_gear_val(void)
-{
-	unsigned int md1_ccb_cap_gear;
-
-	if (g_boot_mode == META_BOOT || true == get_atm_enable_status()) {
-		ALWAYS_LOG("meta mode[md1_ccb_cap_gear]%d\n", CCB_DATA_BUF_DEFAULT_GEAR);
-		set_ccb_gear_val(CCB_DATA_BUF_DEFAULT_GEAR);
-		return CCB_DATA_BUF_DEFAULT_GEAR;
-	}
-	md1_ccb_cap_gear = str2uint(get_env("md1_ccb_cap_gear"));
-	if (md1_ccb_cap_gear != 0) {
-		ALWAYS_LOG("get env[md1_ccb_cap_gear]%d\n", md1_ccb_cap_gear);
-		return md1_ccb_cap_gear;
-	} else {
-#ifdef MTK_DYNAMIC_CCB_BUFFER_GEAR_ID
-		md1_ccb_cap_gear = MTK_DYNAMIC_CCB_BUFFER_GEAR_ID;
-#else
-		md1_ccb_cap_gear = CCB_DATA_BUF_DEFAULT_GEAR;
+	region_info.start = start;
+	region_info.end = end;
+	region_info.region = region;
+	emi_mpu_set_protection(&region_info);
+	get_mpu_attr_str(0, region_info.apc, buf, MPU_STR_BUF_SIZE);
+	ALWAYS_LOG("Set MPU:S:0x%llx E:0x%llx A:<%d>[0~15]%s\n",
+		start, end, region, buf);
 #endif
-		set_ccb_gear_val(md1_ccb_cap_gear);
-		return md1_ccb_cap_gear;
-	}
+
 }
 
-void plat_md_bank4_amms_pos_notify_secure(unsigned long ap_view_addr,
-	unsigned long md_view_addr, unsigned long length)
+static void md_special_mpu_set()
 {
-	unsigned long addr_get,length_get;
-	mt_secure_call(MTK_SIP_LK_AMMS_MD_POS_ADDR_AARCH32, ap_view_addr, 0, 0, 0);
-	addr_get = mt_secure_call(MTK_SIP_LK_AMMS_GET_MD_POS_ADDR_AARCH32, 0, 0, 0, 0);
-	mt_secure_call(MTK_SIP_LK_AMMS_MD_POS_MD_VIEW_ADDR_AARCH32, md_view_addr, 0, 0, 0);
-	mt_secure_call(MTK_SIP_LK_AMMS_MD_POS_LENGTH_AARCH32, length, 0, 0, 0);
-	length_get = mt_secure_call(MTK_SIP_LK_AMMS_GET_MD_POS_LENGTH_AARCH32, 0, 0, 0, 0);
-	ALWAYS_LOG("mt_secure_call: set_pos_addr = 0x%lx(0x%lx), get_pos_addr = 0x%lx length=0x%lx get_length=0x%lx\n",
-		ap_view_addr, md_view_addr, addr_get, length, length_get);
-}
+	unsigned int i;
 
-void plat_amms_pos_notify_secure(void *addr)
-{
-	/* notify other user, such as ATF */
-	if (amms_pos_size_at_img)
-		plat_md_bank4_amms_pos_notify_secure(
-			(unsigned long)(addr + amms_pos_offset),
-			0x40000000 + amms_pos_offset, amms_pos_size_at_img);
-}
-
-static void set_gear_id_list()
-{
-	int ret;
-
-	ret = set_env("md1_ccb_gear_list",
-		"1(2,20);2(2,10);3(0,0);11(2,2);12(2,62)");
-
-	if (ret) {
-		ALWAYS_LOG("set_gear_id_list error: %x\n", ret);
-	}
-}
-
-/*------------------------------------------------------------------------------------------------*/
-/* Suppor function for share memory calculate */
-/*------------------------------------------------------------------------------------------------*/
-static int cal_share_mem_layout(int load_flag)
-{
-	unsigned int md1_phy_cap_gear, md1_ccb_cap_gear;
-	unsigned int smem_align_padding_size;
-	unsigned int md1_bank4_cache_offset;
-	unsigned int md1_ccb_size = CCB_DATA_BUF_SIZE;
-	unsigned char *cacheable_buf = NULL;
-	unsigned int cacheable_buf_sz = 0;
-	int smem_dfd_size = CCCI_SMEM_SIZE_DFD;
-	ap_md1_smem_size_at_lk_env = str2uint(get_env("apmd1_smem"));
-	md1_md3_smem_size_at_lk_env = str2uint(get_env("md1md3_smem"));
-	ap_md3_smem_size_at_lk_env = str2uint(get_env("apmd3_smem"));
-	md1_phy_cap_gear = str2uint(get_env("md1_phy_cap_gear"));
-	ALWAYS_LOG("env[apmd1_smem]%x.\n", ap_md1_smem_size_at_lk_env);
-	ALWAYS_LOG("env[md1md3_smem]%x.\n", md1_md3_smem_size_at_lk_env);
-	ALWAYS_LOG("env[apmd3_smem]%x.\n", ap_md3_smem_size_at_lk_env);
-	ALWAYS_LOG("env[md1_phy_cap_gear]%x.\n", md1_phy_cap_gear);
-
-	md1_ccb_cap_gear = get_ccb_gear_val();
-
-	switch(md1_ccb_cap_gear)
-	{
-	case 0: /* none, using default*/
-		md1_ccb_size = CCB_DATA_BUF_SIZE;
-		break;
-	case 1:
-		md1_ccb_size = 22 * 1024 * 1024;
-		break;
-	case 2:
-		md1_ccb_size = 12 * 1024 * 1024;
-		break;
-	case 3:
-		md1_ccb_size = 0 * 1024 * 1024;
-		break;
-	case 11:
-		md1_ccb_size = 4 * 1024 * 1024;
-		break;
-	case 12:
-		md1_ccb_size = 64 * 1024 * 1024;
-		break;
-	default:
-		md1_ccb_size = CCB_DATA_BUF_SIZE;
-		break;
-	}
-	ALWAYS_LOG("allocate ccb data buffer0x%x\n", md1_ccb_size);
-
-	set_gear_id_list();
-
-	if (udc_support_at_img) {
-		udc_size.noncache_size = CCCI_SMEM_SIZE_UDC_NONCACHE;
-		udc_size.cache_size = CCCI_SMEM_SIZE_UDC_CACHE;
-
-		cacheable_buf_sz = md1_ccb_size + udc_size.cache_size;
-	} else
-		cacheable_buf_sz = md1_ccb_size;
-	/* for cacheable buf */
-	if (cacheable_buf_sz != 0)
-		cacheable_buf = ccci_request_named_mem("ap_md_c_smem", cacheable_buf_sz);
-	if (cacheable_buf == NULL) {
-		ccb_info.ccb_data_buffer_addr = 0;
-		ccb_info.ccb_data_buffer_size = 0;
-		ALWAYS_LOG("allocate ccb data buffer share memory fail\n");
-	} else {
-		/* ccb_info is cache info which include ccb and udc */
-		ccb_info.ccb_data_buffer_addr = (unsigned long long)((unsigned long)cacheable_buf);
-		ccb_info.ccb_data_buffer_size = md1_ccb_size + udc_size.cache_size;
-
-		if (insert_ccci_tag_inf("ccb_info", (char*)&ccb_info, sizeof(ccb_layout_t)) < 0)
-			ALWAYS_LOG("insert ccb_info fail\n");
-		ALWAYS_LOG("ccb_info.ccb_data_buffer_addr: %x\n", (unsigned int)ccb_info.ccb_data_buffer_addr);
-		ALWAYS_LOG("ccb_info.ccb_data_buffer_size: %x\n", ccb_info.ccb_data_buffer_size);
-		/* CCB must in last 32M */
-		md1_bank4_cache_offset = 96 * 1024 * 1024;
-		if (insert_ccci_tag_inf("md1_smem_cahce_offset", (char*)&md1_bank4_cache_offset,
-			sizeof(md1_bank4_cache_offset)) < 0)
-		ALWAYS_LOG("insert md1_smem_cahce_offset fail\n");
-
-		if (insert_ccci_tag_inf("udc_layout", (char*)&udc_size,
-			sizeof(struct _udc_info)) < 0)
-			ALWAYS_LOG("insert udc_layout fail\n");
-	}
-
-	switch (md1_phy_cap_gear) {
-		case 0:
-			md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L0;
+	for (i = 0; i < sizeof(csmem_layout)/sizeof(csmem_item_t); i++) {
+		if (csmem_layout[i].item_cnt == SMEM_USER_RAW_MD_CONSYS) {
+			emi_mpu_region_setting(MPU_REGION_ID_MD_CONSYS,
+				(csmem_layout[i].md_offset + csmem_info.csmem_buffer_addr),
+				(csmem_layout[i].md_offset +csmem_layout[i].csmem_buffer_size + csmem_info.csmem_buffer_addr - 1));
 			break;
-		case 1:
-			md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L1;
-			break;
-		case 2:
-			md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L2;
-			break;
-		case 3:
-			md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L3;
-			break;
-		case 4:
-			md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L4;
-			break;
-		default:
-			md1_phy_cap_size = CCCI_SMEM_SIZE_PHY_C_L0;
-			break;
-	}
-	ALWAYS_LOG("md1 phy capture size: %x\n", md1_phy_cap_size);
-	if (insert_ccci_tag_inf("md1_phy_cap", (char*)&md1_phy_cap_size, sizeof(md1_phy_cap_size)) < 0)
-		ALWAYS_LOG("insert md1_phy_cap fail\n");
-
-	/* MD Share memory layout */
-	/*    AP    <-->   MD1    */
-	{
-		smem_info.ap_md1_smem_offset = 0;
-		if (ap_md1_smem_size_at_lk_env)
-			smem_info.ap_md1_smem_size = ap_md1_smem_size_at_lk_env;
-		else if (ap_md1_smem_size_at_img)
-			smem_info.ap_md1_smem_size = ap_md1_smem_size_at_img;
-		else
-			smem_info.ap_md1_smem_size  = AP_MD1_SMEM_SIZE;
-		if (udc_support_at_img)
-			smem_info.ap_md1_smem_size += udc_size.noncache_size;
-
-		smem_info.md1_md3_smem_offset = 0;
-		smem_info.md1_md3_smem_size = 0;
-		smem_info.ap_md3_smem_offset = 0;
-		smem_info.ap_md3_smem_size = 0;
-		/*
-		   add dfd size to ap_md1_smem_size
-		   kernel only ioremap ap_md1_smem_size
-		   Otherwise,KE happen in clear_smem_region
-		 */
-		smem_info.ap_md1_smem_size += smem_dfd_size;
-		/* add 2M for SIB header to avoid MD MPU violation if SIB exist */
-		if(md1_phy_cap_size != CCCI_SMEM_SIZE_PHY_C_L0)
-			smem_info.ap_md1_smem_size += 2 * 1024 * 1024;
-		smem_info.total_smem_size = smem_info.ap_md1_smem_size;
-	}
-
-	if (amms_pos_size_at_img) {
-		amms_pos_offset = smem_info.ap_md1_smem_size;
-		smem_align_padding_size =
-			(smem_info.ap_md1_smem_size + 0x400000 -1)&(~(0x400000 -1));
-		smem_align_padding_size -= smem_info.ap_md1_smem_size;
-		amms_pos_size_at_img += smem_align_padding_size;
-		smem_info.ap_md1_smem_size += amms_pos_size_at_img;
-		smem_align_padding_size = 0;
-		if (smem_align_padding_size) {
-			/*pass smem align padding size to Kernel*/
-			if (insert_ccci_tag_inf("smem_align_padding_size",
-				(char*)&smem_align_padding_size, sizeof(int)) < 0)
-				ALWAYS_LOG("insert pos_align_size fail\n");
-			ALWAYS_LOG("pos_align_size: 0x%x\n", smem_align_padding_size);
 		}
-		smem_info.total_smem_size = smem_info.ap_md1_smem_size;
-		/*pass AMMS POS size to Kernel*/
-		if (insert_ccci_tag_inf("smem_amms_pos_size",
-			(char*)&amms_pos_size_at_img, sizeof(int)) < 0)
-			ALWAYS_LOG("insert amms_pos_size fail\n");
-		ALWAYS_LOG("amms_pos_size: 0x%x\n", amms_pos_size_at_img);
-		plat_amms_pos_notify_secure((void *)(smem_info.base_addr));
 	}
-
-	/* insert share memory layout to lk info */
-	if (insert_ccci_tag_inf("smem_layout", (char*)&smem_info, sizeof(smem_layout_t)) < 0)
-		ALWAYS_LOG("insert smem_layout fail\n");
-
-	ALWAYS_LOG("smem_info.base_addr: %x\n", (unsigned int)smem_info.base_addr);
-	ALWAYS_LOG("smem_info.ap_md1_smem_offset: %x\n", smem_info.ap_md1_smem_offset);
-	ALWAYS_LOG("smem_info.ap_md1_smem_size: %x\n", smem_info.ap_md1_smem_size);
-	ALWAYS_LOG("smem_info.ap_md3_smem_offset: %x\n", smem_info.ap_md3_smem_offset);
-	ALWAYS_LOG("smem_info.ap_md3_smem_size: %x\n", smem_info.ap_md3_smem_size);
-	ALWAYS_LOG("smem_info.md1_md3_smem_offset: %x\n", smem_info.md1_md3_smem_offset);
-	ALWAYS_LOG("smem_info.md1_md3_smem_size: %x\n", smem_info.md1_md3_smem_size);
-	ALWAYS_LOG("smem_info.total_smem_size: %x\n", smem_info.total_smem_size);
-	ALWAYS_LOG("amms_pos_offset: %x\n", amms_pos_offset);
-
-	/*pass DFD size to Kernel*/
-	if (insert_ccci_tag_inf("smem_dfd_size", (char*)&smem_dfd_size, sizeof(int)) < 0)
-		ALWAYS_LOG("insert smem_dfd_size fail\n");
-
-	return (int)smem_info.total_smem_size + md1_phy_cap_size;
 }
-
+#endif
 static void boot_to_dummy_ap_mode(int load_md_flag);
 /*------------------------------------------------------------------------------------------------*/
 /* Note: This function using global variable
@@ -1127,15 +1381,15 @@ int plat_apply_platform_setting(int load_md_flag)
 	get_mpu_region_default_access_att(mpu_tbl[s_g_curr_mpu_num].permission, MPU_REGION_ID_MD1_SMEM, 0);
 	mpu_tbl[s_g_curr_mpu_num].start = (unsigned int)smem_info.base_addr + smem_info.ap_md1_smem_offset;
 	mpu_tbl[s_g_curr_mpu_num].end = (unsigned int)smem_info.base_addr + smem_info.ap_md1_smem_offset
-	                                + smem_final_size;
+	                                + smem_final_size; /* ap_md1 share && phy_cap had 2M overlap */
 	mpu_tbl[s_g_curr_mpu_num].end = ((mpu_tbl[s_g_curr_mpu_num].end + 0xFFFF)&(~0xFFFF)) - 1;
 	s_g_curr_mpu_num++;
 
 	/* add for ccb data buffer mpu */
 	mpu_tbl[s_g_curr_mpu_num].region = MPU_REGION_ID_MD1_CCB;
 	get_mpu_region_default_access_att(mpu_tbl[s_g_curr_mpu_num].permission, MPU_REGION_ID_MD1_CCB, 0);
-	mpu_tbl[s_g_curr_mpu_num].start = (unsigned int)ccb_info.ccb_data_buffer_addr;
-	mpu_tbl[s_g_curr_mpu_num].end = (unsigned int)ccb_info.ccb_data_buffer_addr + ccb_info.ccb_data_buffer_size;
+	mpu_tbl[s_g_curr_mpu_num].start = (unsigned int)csmem_info.csmem_buffer_addr;//ccb_info.ccb_data_buffer_addr;
+	mpu_tbl[s_g_curr_mpu_num].end = (unsigned int)csmem_info.csmem_buffer_addr + csmem_info.csmem_buffer_size;//ccb_info.ccb_data_buffer_addr + ccb_info.ccb_data_buffer_size;
 	mpu_tbl[s_g_curr_mpu_num].end = ((mpu_tbl[s_g_curr_mpu_num].end + 0xFFFF)&(~0xFFFF)) - 1;
 	s_g_curr_mpu_num++;
 
@@ -1149,19 +1403,36 @@ int plat_apply_platform_setting(int load_md_flag)
 
 	/* Apply all MPU setting */
 	ccci_mem_access_cfg(mpu_tbl, 0);
-
+#ifdef MPU_REGION_ID_MD_CONSYS
+	md_special_mpu_set();
+#endif
 	/* Apply share memory HW remap setting and lock it */
 	if (load_md_flag & (1<<MD_SYS1)) {
 		md_smem_rw_remapping(MD_SYS1, (unsigned int)(smem_info.base_addr + smem_info.ap_md1_smem_offset));
-		/* remapping CCB to last 32M in bank4 */
-		md_bank4_remapping_by_slot(MD_SYS1, ccb_info.ccb_data_buffer_addr, 3);
-		md_bank4_remapping_by_slot(MD_SYS1, ccb_info.ccb_data_buffer_addr + 0x2000000, 4);
-		md_bank4_remapping_by_slot(MD_SYS1, ccb_info.ccb_data_buffer_addr + 0x4000000, 5);
 		md_emi_remapping_lock(MD_SYS1);
 	}
 
 	return smem_final_size;
 }
+
+/*****************************************************************************/
+/* Memory --- limit and align settings                                       */
+/*****************************************************************************/
+/* Share memory cacheable for MD */
+#define SMEM_CACHE_ALIGNMENT	0x2000000L
+#define SMEM_CACHE_LIMIT	0x90000000LL
+
+/* Share memory non-cacheable for MD */
+#define SMEM_NONCACHE_ALIGNMENT	0x2000000L
+#define SMEM_NONCACHE_LIMIT	0x90000000LL
+
+/* RO + RW memory non-cacheable for MD */
+#define RO_RW_MEM_ALIGNMENT	0x2000000L
+#ifdef DUMMY_AP_MODE
+#define RO_RW_MEM_LIMIT		0xA0000000LL
+#else
+#define RO_RW_MEM_LIMIT		0xC0000000LL
+#endif
 
 /*------------------------------------------------------------------------------------------------*/
 /* platform configure setting info.                                                               */
@@ -1173,15 +1444,16 @@ long long plat_ccci_get_ld_md_plat_setting(char cfg_name[])
 #ifdef DUMMY_AP_MODE
 		return 0x200000;
 #endif
-		return (long long)(MAX_SMEM_SIZE);
+		/* only for non-cacheable part. */
+		return (long long)cal_share_mem_size();
 	}
 
 	if (strcmp(cfg_name, "share_mem_limit") == 0)
-		return 0x80000000LL;
+		return 0x90000000LL;
 
 	if (strcmp(cfg_name, "ro_rw_mem_limit") == 0) {
 #ifdef DUMMY_AP_MODE
-		return 0xA0000000LL;
+		return 0x100000000LL;
 #endif
 		return 0xC0000000LL;
 	}
@@ -1204,6 +1476,54 @@ long long plat_ccci_get_ld_md_plat_setting(char cfg_name[])
 		return RAT_VER_93;
 
 	return -1LL;
+}
+
+/* CCCI tag info memory */
+#define TAG_MEM_ALIGNMENT	0x1000L
+#define TAG_MEM_LIMIT		0xC0000000LL
+
+#define PLAT_DEFAULT_CCB_GEAR	1
+
+struct mem_attr_setting {
+	char *name;
+	unsigned long long limit;
+	unsigned long align;
+};
+
+const struct mem_attr_setting c_md_mem_attr_cfg[] = {
+	{"ap_md_c_smem",	SMEM_CACHE_LIMIT, SMEM_CACHE_ALIGNMENT},
+	{"ap_md_nc_smem",	SMEM_NONCACHE_LIMIT, SMEM_NONCACHE_ALIGNMENT},
+	{"md_mem_usage",	RO_RW_MEM_LIMIT, RO_RW_MEM_ALIGNMENT},
+	{"ccci_tag_mem",	TAG_MEM_LIMIT, TAG_MEM_ALIGNMENT},
+	{"md3rom",			RO_RW_MEM_LIMIT, RO_RW_MEM_ALIGNMENT},
+	{NULL, 0LL, 0L},
+};
+
+int get_mem_limit_and_align(char key[], unsigned long long *limit, unsigned long *align)
+{
+	int i = 0;
+	int mem_attr_num =
+		sizeof(c_md_mem_attr_cfg)/sizeof(struct mem_attr_setting);
+
+	while(1) {
+		if (i >= mem_attr_num) {
+			ALWAYS_LOG("invalid index i=%d\n", i);
+			break;
+		}
+		if (!c_md_mem_attr_cfg[i].name)
+			break;
+
+		if (strcmp(key, c_md_mem_attr_cfg[i].name) == 0) {
+			if (limit)
+				*limit = c_md_mem_attr_cfg[i].limit;
+			if (align)
+				*align = c_md_mem_attr_cfg[i].align;
+			return 0;
+		}
+		i++;
+	}
+
+	return -1;
 }
 
 #ifdef DUMMY_AP_MODE

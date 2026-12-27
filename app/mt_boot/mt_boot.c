@@ -1051,6 +1051,10 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 		return FALSE;
 	}
 
+	extern int update_mmc_status(void *fdt) __attribute__((weak));
+	if (update_mmc_status)
+		update_mmc_status(fdt);
+
 	seedp = fdt_getprop(fdt, offset, "kaslr-seed", &seed_len);
 	/* get random kaslr-seed if it is defined in the dtb */
 	if (seedp) {
