@@ -27,7 +27,7 @@ MTK_CHARGER_INTERFACE := yes
 
 # LCM Configuration
 MTK_LCM_PHYSICAL_ROTATION = 0
-CUSTOM_LK_LCM = "hx83102d_hlt_psc_hdp_dsi_vdo_lcm"
+CUSTOM_LK_LCM = "nt36525b_txd_psc_hdp_dsi_vdo_lcm hx83102d_truly_psc_hdp_dsi_vdo_lcm hx83102d_hlt_psc_hdp_dsi_vdo_lcm ilt9882n_ls_psc_hdp_dsi_vdo_lcm ilt9882n_truly_psc_hdp_dsi_vdo_lcm ilt9881h_ls_psc_hdp_dsi_vdo_lcm nt36525b_hlt_psc_hdp_dsi_vdo_lcm nt36525b_hlt_psc_boe_hdp_dsi_vdo_lcm Simulator_dsi_psc_vdo_default_NoPanel"
 DEFINES += MTK_ROUND_CORNER_SUPPORT
 
 # Touch (Himax HX83102D on SPI2) support for the boot menu.
@@ -42,10 +42,9 @@ MTK_SPI_SUPPORT = yes
 # Boot Logo (720x1600)
 BOOT_LOGO := hdplus1600
 
-# Backlight: the HX83102D panel takes a 12-bit DBV value (0..4095) in the
-# DCS 0x51 brightness command.  Passing the generic LED_FULL (255) gives
-# DBV 0x00FF (~6%) and a very dim screen, so mt65xx_backlight_on() programs
-# this value through the LCM callback instead.
+# Backlight: LED_FULL (255) is too low for these panels, so
+# mt65xx_backlight_on() programs this value through the LCM callback.
+# The LCM drivers accept both the 0..255 and the raw DBV scale.
 DEFINES += NOVALK_BACKLIGHT_DBV_MAX=4095
 
 # Debug
