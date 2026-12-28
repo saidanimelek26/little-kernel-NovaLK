@@ -731,7 +731,7 @@ void platform_init(void)
 
 	/* initialize the frame buffet information */
 	g_fb_size = mt_disp_get_vram_size();
-	g_fb_base = mblock_reserve_ext(&g_boot_arg->mblock_info, g_fb_size, 0x10000, 0x80000000, 0, "framebuffer");
+	g_fb_base = mblock_reserve_ext(&g_boot_arg->mblock_info, g_fb_size, 0x10000, 0x80000000, 1, "framebuffer");
 	if (!g_fb_base) {
 		dprintf(CRITICAL, "reserve framebuffer failed\n");
 	}
