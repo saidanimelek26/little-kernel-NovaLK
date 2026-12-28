@@ -98,13 +98,22 @@ static void mrdump_lk_version_fdt(void *fdt, int offset, const void *lk_version)
 void mrdump_init(void *fdt)
 {
 	int res, chosen_offset;
+	int mode = mrdump_check_enable();
 
-	/* +++ mrdump_key +++ */
 	mrdump_key_fdt_init(fdt);
 
 	chosen_offset = fdt_path_offset(fdt, "/chosen");
 	if (chosen_offset < 0) {
 		dprintf(CRITICAL, "%s: /chosen not found\n", __func__);
+		return;
+	}
+
+	if (mode == MRDUMP_SUCCESS_ENABLE) {
+		fdt_setprop_string(fdt, chosen_offset, "aee,enable", "mini");
+	} else if (mode == MRDUMP_ALWAYS_ENABLE) {
+		fdt_setprop_string(fdt, chosen_offset, "aee,enable", "full");
+	} else {
+		fdt_setprop_string(fdt, chosen_offset, "aee,enable", "no");
 		return;
 	}
 
@@ -138,4 +147,16 @@ void mrdump_init(void *fdt)
 #ifdef MRDUMP_PARTITION_ENABLE
 	mrdump_partition_resize();
 #endif
+
+	if (mblock_query_reserved(&g_boot_arg->mblock_info, "aee_debug_kinfo", NULL)) {
+		int root_offset = fdt_path_offset(fdt, "/");
+		int nodeoffset = -1;
+
+		if (root_offset >= 0)
+			nodeoffset = fdt_add_subnode(fdt, root_offset, "debug-kinfo");
+		if (nodeoffset >= 0) {
+			fdt_setprop_string(fdt, nodeoffset, "compatible", "google,debug-kinfo");
+			mblock_reserved_mem_add_map("/debug-kinfo", "aee_debug_kinfo");
+		}
+	}
 }

@@ -91,6 +91,7 @@ extern void memory_lowpwer_prev_fixup(u64 start)__attribute__((weak));
 extern int memory_lowpwer_fixup(void *fdt)__attribute__((weak));
 extern int mblock_sanity_check(void *fdt, mblock_info_t *mblock_info, dram_info_t *orig_dram_info);
 extern int mblock_reserved_append(void *fdt);
+extern int mblock_reserved_mem_add_map(const char *path, const char *name);
 extern u64 mblock_get_memory_size(mblock_info_t *mblock_info);
 extern int mblock_create(mblock_info_t *mblock_info, dram_info_t *orig_dram_info, u64 addr, u64 size);
 

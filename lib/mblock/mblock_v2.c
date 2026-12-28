@@ -130,6 +130,48 @@ int setup_mem_property_use_mblock_info(dt_dram_info *property, size_t p_size)
 	return 0;
 }
 
+#define MBLOCK_RESERVED_MEM_MAP_MAX 128
+
+struct mblock_reserved_mem_map {
+	char path[128];
+	char name[128];
+};
+
+static struct mblock_reserved_mem_map g_mblock_reserved_mem_map[MBLOCK_RESERVED_MEM_MAP_MAX];
+static int g_mblock_reserved_mem_map_num;
+
+static u32 mblock_find_max_phandle(void *fdt)
+{
+	u32 max_phandle = 0;
+	int depth = 0;
+	int node;
+
+	for (node = fdt_next_node(fdt, -1, &depth); node >= 0;
+	     node = fdt_next_node(fdt, node, &depth)) {
+		u32 phandle = fdt_get_phandle(fdt, node);
+
+		if (phandle > max_phandle)
+			max_phandle = phandle;
+	}
+	return max_phandle;
+}
+
+int mblock_reserved_mem_add_map(const char *path, const char *name)
+{
+	struct mblock_reserved_mem_map *entry;
+
+	if (!mblock_query_reserved(&g_boot_arg->mblock_info, name, NULL))
+		return -1;
+	if (g_mblock_reserved_mem_map_num >= MBLOCK_RESERVED_MEM_MAP_MAX)
+		return -1;
+
+	entry = &g_mblock_reserved_mem_map[g_mblock_reserved_mem_map_num++];
+	memset(entry, 0, sizeof(*entry));
+	strncpy(entry->path, path, sizeof(entry->path) - 1);
+	strncpy(entry->name, name, sizeof(entry->name) - 1);
+	return 0;
+}
+
 int mblock_reserved_append(void *fdt)
 {
 	int offset, ret = 0;
@@ -157,7 +199,10 @@ int mblock_reserved_append(void *fdt)
 			dprintf(CRITICAL, "Warning: can't add mblock-reserved-memory node in device tree nodeoffset=0x%x\n", nodeoffset);
 			return 1;
 		}
-		snprintf(compatible, sizeof(compatible), "mediatek,%s", reserved->name);
+		if (strstr(reserved->name, "shared-dma-pool"))
+			snprintf(compatible, sizeof(compatible), "shared-dma-pool");
+		else
+			snprintf(compatible, sizeof(compatible), "mediatek,%s", reserved->name);
 		ret = fdt_setprop_string(fdt, nodeoffset, "compatible", compatible);
 		if (ret) {
 			dprintf(CRITICAL, "Warning: can't add mblock-reserved-memory compatible property in device tree ret=0x%x\n", ret);
@@ -167,6 +212,12 @@ int mblock_reserved_append(void *fdt)
 			ret = fdt_setprop(fdt, nodeoffset, "no-map", NULL, 0);
 			if (ret) {
 				dprintf(CRITICAL, "Warning: can't add mblock-reserved-memory no-map property in device tree ret=0x%x\n", ret);
+				return 1;
+			}
+		} else if (reserved->mapping == 2) {
+			ret = fdt_setprop(fdt, nodeoffset, "reusable", NULL, 0);
+			if (ret) {
+				dprintf(CRITICAL, "Warning: can't add mblock-reserved-memory reusable property in device tree ret=0x%x\n", ret);
 				return 1;
 			}
 		}
@@ -180,6 +231,28 @@ int mblock_reserved_append(void *fdt)
 		if (ret) {
 			dprintf(CRITICAL, "Warning: can't add mblock-reserved-memory reg property in device tree ret=0x%x\n", ret);
 			return 1;
+		}
+
+		{
+			int j;
+
+			for (j = 0; j < g_mblock_reserved_mem_map_num; j++) {
+				if (!strcmp(reserved->name, g_mblock_reserved_mem_map[j].name)) {
+					u32 phandle = mblock_find_max_phandle(fdt) + 1;
+					int target;
+
+					ret = fdt_setprop_u32(fdt, nodeoffset, "phandle", phandle);
+					if (ret)
+						return 1;
+					target = fdt_path_offset(fdt, g_mblock_reserved_mem_map[j].path);
+					if (target >= 0) {
+						ret = fdt_setprop_u32(fdt, target, "memory-region", phandle);
+						if (ret)
+							return 1;
+					}
+					break;
+				}
+			}
 		}
 #if mblock_debug
 		dprintf(SPEW, "mblock-reserved-memory is appended (0x%llx, 0x%llx)\n",
