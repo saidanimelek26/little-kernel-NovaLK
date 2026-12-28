@@ -329,7 +329,6 @@ static uint32_t avb_cmdline_postprocessing(char *cmdline, void *fdt)
 	return ret;
 }
 
-#ifdef TARGET_RMX2180
 static uint32_t avb_cmdline_append_vbmeta_digest(AvbSlotVerifyData *slot_data)
 {
 	uint8_t digest[AVB_SHA256_DIGEST_SIZE];
@@ -389,7 +388,6 @@ static uint32_t avb_cmdline_append_vbmeta_digest(AvbSlotVerifyData *slot_data)
 
 	return 0;
 }
-#endif
 
 static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 				     AvbSlotVerifyData *slot_data)
@@ -412,13 +410,11 @@ static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 	if (slot_data == NULL)
 		return AVB_IO_RESULT_ERROR_IO;
 
-#ifdef TARGET_RMX2180
 	ret = avb_cmdline_append_vbmeta_digest(slot_data);
 	if (ret) {
 		pal_log_err("[avb] fail to append vbmeta digest to cmdline\n");
 		return AVB_IO_RESULT_ERROR_IO;
 	}
-#endif
 
 	ret = collect_rot_info(slot_data);
 	if (ret)

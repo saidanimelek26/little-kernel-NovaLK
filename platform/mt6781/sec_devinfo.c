@@ -4,6 +4,7 @@
 #include <platform/mt_reg_base.h>
 #include <platform/mt_typedefs.h>
 #include <platform/sec_devinfo.h>
+#include <platform/sec_devinfo_segment_table.h>
 
 #define DEVINFO_DATA_SIZE 220
 #define DEVINFO_INIT_COUNT 212
@@ -428,6 +429,25 @@ u32 init_devinfo_data(void)
 			g_devinfo_data[i] = 0x56AB0004U;
 		} else {
 			g_devinfo_data[i] = DRV_Reg32(g_devinfo_addr_settings[i].addr);
+		}
+	}
+
+	if ((g_devinfo_data[141] & 0xFFU) == 4U) {
+		unsigned int hi12 = g_devinfo_data[12] >> 16;
+		unsigned int lo12 = g_devinfo_data[12] & 0xFFFFU;
+		unsigned int hi13 = g_devinfo_data[13] >> 16;
+		unsigned int lo13 = g_devinfo_data[13] & 0xFFFFU;
+
+		for (i = 0; i < 398U; i++) {
+			if (g_devinfo_segment_table[i][0] == hi12 &&
+			    g_devinfo_segment_table[i][1] == lo12 &&
+			    g_devinfo_segment_table[i][2] == hi13 &&
+			    g_devinfo_segment_table[i][3] == lo13) {
+				g_devinfo_data[69] =
+					(g_devinfo_data[69] & 0x3FFFFFFFU) |
+					((unsigned int)g_devinfo_segment_table[i][4] << 30);
+				break;
+			}
 		}
 	}
 
