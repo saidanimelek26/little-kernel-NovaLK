@@ -873,6 +873,57 @@ static void c21_oplus_project_fixup(void *fdt)
 }
 
 /*
+ * OPPO A15 / CPH2185 (project 20271 / 0x4F2F).
+ *
+ * Stock LK creates /odm/oppo_project and fills the numeric properties
+ * from the CDT data. The kernel oldcdt driver fails its init when any
+ * of nProject/nModem/nOperator/nPCBVersion is missing, so create the
+ * node when absent and set all six properties.
+ */
+static void a15_oplus_project_fixup(void *fdt)
+{
+	int odm_node;
+	int node;
+	int ret;
+
+	if (fdt == NULL)
+		return;
+
+	node = fdt_path_offset(fdt, "/odm/oppo_project");
+	if (node < 0) {
+		odm_node = fdt_path_offset(fdt, "/odm");
+		if (odm_node < 0)
+			odm_node = 0;
+		node = fdt_add_subnode(fdt, odm_node, "oppo_project");
+		if (node < 0) {
+			pal_log_err("[A15] create oppo_project node failed: %d\n", node);
+			return;
+		}
+	}
+
+	ret = fdt_setprop_u32(fdt, node, "nProject", 20271);
+	if (ret)
+		pal_log_err("[A15] set nProject failed: %d\n", ret);
+	ret = fdt_setprop_u32(fdt, node, "nModem", 0);
+	if (ret)
+		pal_log_err("[A15] set nModem failed: %d\n", ret);
+	ret = fdt_setprop_u32(fdt, node, "nOperator", 0);
+	if (ret)
+		pal_log_err("[A15] set nOperator failed: %d\n", ret);
+	ret = fdt_setprop_u32(fdt, node, "nPCBVersion", 0);
+	if (ret)
+		pal_log_err("[A15] set nPCBVersion failed: %d\n", ret);
+	ret = fdt_setprop_u32(fdt, node, "nENGVersion", 0);
+	if (ret)
+		pal_log_err("[A15] set nENGVersion failed: %d\n", ret);
+	ret = fdt_setprop_u32(fdt, node, "isConfidential", 0);
+	if (ret)
+		pal_log_err("[A15] set isConfidential failed: %d\n", ret);
+
+	pal_log_err("[A15] oplus_project: nProject=20271\n");
+}
+
+/*
  * Realme C21 / RMX3201 (20701) camera workaround.
  *
  * The stock DTBO entry 1 (C21) only declares cam0..cam3 enable lists.
@@ -1035,6 +1086,7 @@ int32_t prepare_kernel_dtb(void)
 		ret = -2;
 	}
 
+#if defined(HX83102D_HDP_DSI_VDO_TRULY_TRULY_ZAL3251)
 	/* Hardcoded Bootargs Injection: Ensuring LCM is passed to kernel */
 	int chosen_node = fdt_path_offset(get_kernel_fdt(), "/chosen");
 	if (chosen_node >= 0) {
@@ -1054,6 +1106,7 @@ int32_t prepare_kernel_dtb(void)
 	} else {
 		pal_log_err("CRITICAL: /chosen node not found, cannot inject bootargs!\n");
 	}
+#endif
 
 end:
 	if (dtbo)
@@ -1066,9 +1119,13 @@ end:
 	if (ret == 0) {
 		if (dtb_dconfig_overlay(get_kernel_fdt()) == FALSE)
 			pal_log_err("dconfig DT overlay failed, system may not bootable!\n");
+#if defined(HX83102D_HDP_DSI_VDO_TRULY_TRULY_ZAL3251)
 		c21_oplus_project_fixup(get_kernel_fdt());
 		c21_camera_fixup(get_kernel_fdt());
 		c21_kpd_fixup(get_kernel_fdt());
+#elif defined(NT36525B_HLT_YOGURT_HDP_DSI_VDO_LCM)
+		a15_oplus_project_fixup(get_kernel_fdt());
+#endif
 	}
 	return ret;
 }

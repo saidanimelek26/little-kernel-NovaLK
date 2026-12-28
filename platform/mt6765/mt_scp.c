@@ -85,7 +85,11 @@
  * so the template base is 0x480B1C3C and the magic is the LE word 0x37847857.
  */
 #define OPPO_SCP_SENSOR_MAGIC         0x37847857
+#if defined(NT36525B_HLT_YOGURT_HDP_DSI_VDO_LCM)
+#define OPPO_SCP_PROJECT_ID           0x4F2F	/* CPH2185 / 20271 */
+#else
 #define OPPO_SCP_PROJECT_ID           0x50DD	/* RMX3201 / 20701 */
+#endif
 #define OPPO_SCP_PCB_VERSION          0
 
 

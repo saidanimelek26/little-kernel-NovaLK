@@ -70,10 +70,10 @@
 int customized_get_odm_mdtbo_index(void)
 {
 #if defined(NT36525B_HLT_YOGURT_HDP_DSI_VDO_LCM)
-	/* OPPO A15 (CPH2185, project 20271): stock LK selects the odm dtbo
-	 * entry from the CDT project database. The retail entry is first. */
-	dprintf(INFO, "A15/20271: dtb idx = 0\n");
-	return 0;
+	/* OPPO A15 (CPH2185, project 20271): stock LK returns dtb idx 1 for
+	 * old-CDT projects in the 20271 range (0x4F2F..0x4F32). */
+	dprintf(INFO, "A15/20271: dtb idx = 1\n");
+	return 1;
 #else
 	dprintf(INFO, "C21/20701: PCB_ID high, dtb idx = 1\n");
 	return 1;

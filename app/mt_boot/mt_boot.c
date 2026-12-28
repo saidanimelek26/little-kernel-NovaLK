@@ -1786,7 +1786,11 @@ int boot_linux_from_storage(void)
 	 * androidboot.prjname.  Keep the same value for OPPO components that
 	 * still parse the command line instead of the oplus_project node.
 	 */
+#if defined(NT36525B_HLT_YOGURT_HDP_DSI_VDO_LCM)
+	cmdline_append("androidboot.prjname=20271");
+#elif defined(HX83102D_HDP_DSI_VDO_TRULY_TRULY_ZAL3251)
 	cmdline_append("androidboot.prjname=20701");
+#endif
 
 	custom_port_in_kernel(g_boot_mode, cmdline_get());
 
