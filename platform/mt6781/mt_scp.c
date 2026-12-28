@@ -582,14 +582,19 @@ void set_scp_log_thru_ap_uart(unsigned int en)
 
 static void scp_set_platform_name(struct scp_region_info_st *info)
 {
-	char name[sizeof(info->platform)];
+	union {
+		char bytes[sizeof(info->platform)];
+		uint32_t words[sizeof(info->platform) / sizeof(uint32_t)];
+	} name;
 	const char *src = PLATFORM;
 	unsigned int i;
+	uint32_t dst = (uint32_t)(uintptr_t)info->platform;
 
-	memset(name, 0, sizeof(name));
-	for (i = 0; i < sizeof(name) - 1 && src[i]; i++)
-		name[i] = tolower((unsigned char)src[i]);
-	memcpy(info->platform, name, sizeof(name));
+	memset(name.bytes, 0, sizeof(name.bytes));
+	for (i = 0; i < sizeof(name.bytes) - 1 && src[i]; i++)
+		name.bytes[i] = tolower((unsigned char)src[i]);
+	for (i = 0; i < sizeof(name.words) / sizeof(name.words[0]); i++)
+		DRV_WriteReg32(dst + i * sizeof(uint32_t), name.words[i]);
 }
 
 static int verify_load_scp_image(char *part_name, void *addr)

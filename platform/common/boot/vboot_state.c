@@ -273,12 +273,9 @@ int set_boot_state_to_cmdline()
 	switch (g_boot_state) {
 	case BOOT_STATE_ORANGE:
 		cmdline_append("androidboot.verifiedbootstate=orange");
-		/*
-		 * The stock AVB cmdline also exports the real lock state.
-		 * The target device is unlocked; this keeps Android's
-		 * ro.boot.vbmeta.device_state consistent with orange.
-		 */
+#ifdef TARGET_RMX2180
 		cmdline_append("androidboot.vbmeta.device_state=unlocked");
+#endif
 		break;
 	case BOOT_STATE_YELLOW:
 		cmdline_append("androidboot.verifiedbootstate=yellow");

@@ -141,7 +141,7 @@ struct tag_meta_com {
 };
 
 /*device information*/
-#define ATAG_DEVINFO_DATA_SIZE    200
+#define ATAG_DEVINFO_DATA_SIZE    220
 #define EFUSE_SELF_BLOW_RESULT_IDX  49
 
 #define ATAG_MDINFO_DATA 0x41000806

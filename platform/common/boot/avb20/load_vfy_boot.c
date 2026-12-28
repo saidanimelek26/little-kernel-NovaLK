@@ -329,16 +329,7 @@ static uint32_t avb_cmdline_postprocessing(char *cmdline, void *fdt)
 	return ret;
 }
 
-/*
- * When the top-level vbmeta has AVB_VBMETA_IMAGE_FLAGS_VERIFICATION_DISABLED
- * set, libavb deliberately skips avb_append_options().  The resulting
- * slot_data->cmdline is therefore empty (or only contains root=...), and the
- * kernel never receives androidboot.vbmeta.{hash_alg,size,digest}.
- *
- * Keymaster/FBE uses those values as part of the Root of Trust.  Rebuild the
- * same three options here from the vbmeta image that was actually loaded, so
- * the cmdline matches the stock LK behaviour even with verification disabled.
- */
+#ifdef TARGET_RMX2180
 static uint32_t avb_cmdline_append_vbmeta_digest(AvbSlotVerifyData *slot_data)
 {
 	uint8_t digest[AVB_SHA256_DIGEST_SIZE];
@@ -354,7 +345,6 @@ static uint32_t avb_cmdline_append_vbmeta_digest(AvbSlotVerifyData *slot_data)
 	if (slot_data == NULL || slot_data->num_vbmeta_images == 0)
 		return -1;
 
-	/* Do not add a second copy if libavb already generated the options. */
 	if (slot_data->cmdline != NULL &&
 	    strstr(slot_data->cmdline, "androidboot.vbmeta.digest=") != NULL)
 		return 0;
@@ -399,6 +389,7 @@ static uint32_t avb_cmdline_append_vbmeta_digest(AvbSlotVerifyData *slot_data)
 
 	return 0;
 }
+#endif
 
 static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 				     AvbSlotVerifyData *slot_data)
@@ -421,15 +412,13 @@ static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 	if (slot_data == NULL)
 		return AVB_IO_RESULT_ERROR_IO;
 
-	/*
-	 * Make sure androidboot.vbmeta.{hash_alg,size,digest} reaches the
-	 * kernel even when verification is disabled in the top-level vbmeta.
-	 */
+#ifdef TARGET_RMX2180
 	ret = avb_cmdline_append_vbmeta_digest(slot_data);
 	if (ret) {
 		pal_log_err("[avb] fail to append vbmeta digest to cmdline\n");
 		return AVB_IO_RESULT_ERROR_IO;
 	}
+#endif
 
 	ret = collect_rot_info(slot_data);
 	if (ret)
