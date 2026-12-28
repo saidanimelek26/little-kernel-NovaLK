@@ -1490,7 +1490,7 @@ void gfx_draw_icon(int icon, int cx, int cy, int sz, u32 color)
 }
 
 extern signed int fg_swocv_v;
-extern void do_ptim_gauge(unsigned int *bat, signed int *cur);
+extern void check_sw_ocv(void);
 
 static const unsigned short bat_ocv_profile[] = {
 	43900, 43765, 43644, 43525, 43407, 43289, 43171, 43053, 42934, 42810,
@@ -1513,12 +1513,7 @@ int nova_battery_percent(int mv)
 	int i;
 
 	if (fg_swocv_v <= 30000 || (now_ms - last_refresh_ms) >= 2000) {
-		unsigned int bat_vol = 0;
-		signed int bat_cur = 0;
-
-		do_ptim_gauge(&bat_vol, &bat_cur);
-		if (bat_vol > 30000)
-			fg_swocv_v = (signed int)bat_vol;
+		check_sw_ocv();
 		last_refresh_ms = now_ms;
 	}
 
