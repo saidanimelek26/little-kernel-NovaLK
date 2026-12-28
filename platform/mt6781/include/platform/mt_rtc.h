@@ -66,5 +66,6 @@ extern bool Check_RTC_PDN1_bit13(void);
 extern bool Check_RTC_Recovery_Mode(void);
 extern void Set_RTC_Recovery_Mode(bool flag);
 extern void rtc_get_time(struct rtc_time *tm);
+extern int rtc_get_fg_ui_soc(void);
 
 #endif /* __MT_RTC_H__ */

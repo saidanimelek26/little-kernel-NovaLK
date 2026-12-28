@@ -1362,11 +1362,7 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 #endif
 				cmdline_append("mtk_printk_ctrl.disable_uart=0");
 			else
-#if defined(NOVALK_FORCE_KERNEL_CONSOLE)
-				cmdline_append("mtk_printk_ctrl.disable_uart=0");
-#else
 				cmdline_append("mtk_printk_ctrl.disable_uart=1");
-#endif
 			break;
 
 		case BUILD_TYPE_USERDEBUG:
@@ -1467,9 +1463,6 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 	/* send kernel the dtbo_idx upon overlay success */
 	snprintf(tmpbuf, TMPBUF_SIZE, "androidboot.dtb_idx=0 androidboot.dtbo_idx=%d", get_dtbo_index());
 	cmdline_append(tmpbuf);
-#if defined(NOVALK_FORCE_KERNEL_CONSOLE)
-	cmdline_append("mtk_printk_ctrl.disable_uart=0 loglevel=8");
-#endif
 
 	ret = fdt_setprop_string(fdt, offset, "bootargs", (char *)cmdline_get());
 	if (ret) {

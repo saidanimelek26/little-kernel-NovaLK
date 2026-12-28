@@ -342,6 +342,14 @@ int fleur_get_hwlevel(void)
 	return g_board_id_hwlevel;
 }
 
+unsigned int customized_get_rf_id(void)
+{
+	int hwlevel = fleur_get_hwlevel();
+
+	dprintf(CRITICAL, "board_id_hwlevel = %d,%s\n", hwlevel, "customized_get_rf_id");
+	return (unsigned int)hwlevel;
+}
+
 void target_early_init(void)
 {
 }

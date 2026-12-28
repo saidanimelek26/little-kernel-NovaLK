@@ -327,7 +327,7 @@ OBJS += \
 	$(LOCAL_DIR)/../common/dramc/dramc_v1.o \
 	$(LOCAL_DIR)/pll.o \
 	$(LOCAL_DIR)/spm_md_mtcmos.o \
-	$(LOCAL_DIR)/md1_off.o \
+	$(LOCAL_DIR)/ccci_lk_md_power_ctrl.o \
 	$(LOCAL_DIR)/mtk_mcdi.o \
 	$(LOCAL_DIR)/mtk_dcm.o \
 	$(LOCAL_DIR)/mtk_dcm_autogen.o \

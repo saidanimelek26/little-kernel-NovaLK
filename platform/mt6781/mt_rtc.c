@@ -379,3 +379,18 @@ void rtc_get_time(struct rtc_time *tm) {
 	}
 	tm->tm_year += RTC_MIN_YEAR;
 }
+
+int rtc_get_fg_ui_soc(void)
+{
+	U16 reg;
+	unsigned int val;
+
+	reg = RTC_Read(RTC_AL_MTH);
+	val = (reg & RTC_AL_MTH_FG_MASK) >> RTC_AL_MTH_FG_SHIFT;
+	if ((val & 0x80) == 0)
+		return -1;
+	val &= 0x7f;
+	if (val > 100)
+		return -1;
+	return (int)val;
+}

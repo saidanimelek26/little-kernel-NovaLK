@@ -48,11 +48,7 @@ extern bool get_atm_enable_status(void);
 #include "ccci_ld_md_core.h"
 #include "ccci_ld_md_errno.h"
 
-#ifdef MTK_DFD_ENABLE_CACHE_DUMP
-#define CCCI_SMEM_SIZE_DFD (8*1024*1024)
-#else
-#define CCCI_SMEM_SIZE_DFD (448*1024)
-#endif
+#define CCCI_SMEM_SIZE_DFD (6*1024*1024)
 #define CCCI_SMEM_SIZE_UDC_NONCACHE ((14*1024+448)*1024)
 #define CCCI_SMEM_SIZE_UDC_CACHE (512*1024)
 #define CCCI_SMEM_SIZE_CCB_DHL (2*1024*1024)
@@ -316,7 +312,7 @@ const struct ccb_gear_id_mapping ccb_support_tbl[] = {
 	{2,    12 * 1024 * 1024},
 	{3,     0 * 1024 * 1024},
 	{11,    4 * 1024 * 1024},
-	{12,   52 * 1024 * 1024}
+	{12,   64 * 1024 * 1024}
 };
 
 static unsigned int get_ccb_size_from_gear_id(unsigned int gear_id)
@@ -394,7 +390,7 @@ static void set_gear_id_list()
 	int ret;
 
 	ret = set_env("md1_ccb_gear_list",
-		"1(2,20);2(2,10);3(0,0);11(2,2);6(2,50)");
+		"1(2,20);2(2,10);3(0,0);11(2,2);12(2,62)");
 
 	if (ret) {
 		ALWAYS_LOG("set_gear_id_list error: %x\n", ret);
@@ -422,9 +418,7 @@ static int cal_share_mem_layout(int load_flag)
 	md1_ccb_cap_gear = get_ccb_gear_val();
 	md1_ccb_size = get_ccb_size_from_gear_id(md1_ccb_cap_gear);
 	set_gear_id_list();
-	ALWAYS_LOG("allocate ccb data buffer0x%x\n", md1_ccb_size);
-	if (insert_ccci_tag_inf("ccb_gear_id", (char*)&md1_ccb_cap_gear, sizeof(unsigned int)) < 0)
-		ALWAYS_LOG("insert ccb_gear_id fail\n");
+	ALWAYS_LOG("allocate ccb data buffer 0x%x [%d]\n", md1_ccb_size, md1_ccb_cap_gear);
 
 	if (udc_support_at_img) {
 		udc_size.noncache_size = CCCI_SMEM_SIZE_UDC_NONCACHE;
