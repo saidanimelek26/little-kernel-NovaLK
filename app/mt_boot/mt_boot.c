@@ -1460,6 +1460,17 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 	snprintf(tmpbuf, TMPBUF_SIZE, "androidboot.dtb_idx=0 androidboot.dtbo_idx=%d", get_dtbo_index());
 	cmdline_append(tmpbuf);
 
+#if defined(NT36525B_HLT_YOGURT_HDP_DSI_VDO_LCM)
+	{
+		extern unsigned char lcd_gate_ic_id;
+
+		if (lcd_gate_ic_id == 0x03)
+			cmdline_append("lcdgateic=SM5109");
+		else if (lcd_gate_ic_id == 0x33)
+			cmdline_append("lcdgateic=OCP2130");
+	}
+#endif
+
 	ret = fdt_setprop_string(fdt, offset, "bootargs", (char *)cmdline_get());
 	if (ret) {
 		assert(0);

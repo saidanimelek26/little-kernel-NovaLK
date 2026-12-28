@@ -56,6 +56,16 @@ extern LCM_DRIVER hct_rm68200_dsi_vdo_hd_cpt;
 extern LCM_DRIVER hct_nt35521s_dsi_vdo_hd_boe_50_xld;
 extern LCM_DRIVER hct_hx8394d_dsi_vdo_hd_cmi;
 extern LCM_DRIVER hx83102d_hdp_dsi_vdo_truly_truly_zal3251_lcm_drv;
+extern LCM_DRIVER nt36525b_hlt_yogurt_hdp_dsi_vdo_lcm_drv;
+extern LCM_DRIVER nt36525b_hlt_two_yogurt_hdp_dsi_vdo_lcm_drv;
+extern LCM_DRIVER ilt9881h_inx_yogurt_hdp_dsi_vdo_lcm_drv;
+extern LCM_DRIVER nt36525b_txd_yogurt_hdp_dsi_vdo_lcm_drv;
+extern LCM_DRIVER ilt9882n_huaxian_yogurt_hdp_dsi_vdo_lcm_drv;
+extern LCM_DRIVER ilt9882n_skyworth_yogurt_hdp_dsi_vdo_lcm_drv;
+extern LCM_DRIVER ft8006s_txd_yogurt_hdp_dsi_vdo_lcm_drv;
+extern LCM_DRIVER ilt9882n_txd_yogurt_hdp_dsi_vdo_lcm_drv;
+
+unsigned char lcd_gate_ic_id;
 
 LCM_DRIVER *lcm_driver_list[] = {
 #if defined(HCT_OTM1285A_DSI_VDO_HD_BOE)
@@ -88,6 +98,38 @@ LCM_DRIVER *lcm_driver_list[] = {
 
 #if defined(HX83102D_HDP_DSI_VDO_TRULY_TRULY_ZAL3251)
        &hx83102d_hdp_dsi_vdo_truly_truly_zal3251_lcm_drv,
+#endif
+
+#if defined(NT36525B_HLT_YOGURT_HDP_DSI_VDO_LCM)
+       &nt36525b_hlt_yogurt_hdp_dsi_vdo_lcm_drv,
+#endif
+
+#if defined(NT36525B_HLT_TWO_YOGURT_HDP_DSI_VDO_LCM)
+       &nt36525b_hlt_two_yogurt_hdp_dsi_vdo_lcm_drv,
+#endif
+
+#if defined(ILT9881H_INX_YOGURT_HDP_DSI_VDO_LCM)
+       &ilt9881h_inx_yogurt_hdp_dsi_vdo_lcm_drv,
+#endif
+
+#if defined(NT36525B_TXD_YOGURT_HDP_DSI_VDO_LCM)
+       &nt36525b_txd_yogurt_hdp_dsi_vdo_lcm_drv,
+#endif
+
+#if defined(ILT9882N_HUAXIAN_YOGURT_HDP_DSI_VDO_LCM)
+       &ilt9882n_huaxian_yogurt_hdp_dsi_vdo_lcm_drv,
+#endif
+
+#if defined(ILT9882N_SKYWORTH_YOGURT_HDP_DSI_VDO_LCM)
+       &ilt9882n_skyworth_yogurt_hdp_dsi_vdo_lcm_drv,
+#endif
+
+#if defined(FT8006S_TXD_YOGURT_HDP_DSI_VDO_LCM)
+       &ft8006s_txd_yogurt_hdp_dsi_vdo_lcm_drv,
+#endif
+
+#if defined(ILT9882N_TXD_YOGURT_HDP_DSI_VDO_LCM)
+       &ilt9882n_txd_yogurt_hdp_dsi_vdo_lcm_drv,
 #endif
 };
 
