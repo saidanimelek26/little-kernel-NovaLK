@@ -1489,21 +1489,62 @@ void gfx_draw_icon(int icon, int cx, int cy, int sz, u32 color)
 	}
 }
 
+extern signed int fg_swocv_v;
+extern void do_ptim_gauge(unsigned int *bat, signed int *cur);
+
+static const unsigned short bat_ocv_profile[] = {
+	43900, 43765, 43644, 43525, 43407, 43289, 43171, 43053, 42934, 42810,
+	42688, 42567, 42442, 42323, 42204, 42080, 41961, 41849, 41731, 41613,
+	41495, 41382, 41268, 41153, 41043, 40933, 40824, 40721, 40620, 40520,
+	40419, 40317, 40216, 40115, 40019, 39930, 39846, 39760, 39667, 39575,
+	39469, 39350, 39220, 39088, 38970, 38877, 38798, 38728, 38660, 38595,
+	38536, 38486, 38435, 38384, 38334, 38286, 38244, 38202, 38160, 38124,
+	38090, 38057, 38023, 37989, 37955, 37929, 37898, 37868, 37840, 37806,
+	37763, 37729, 37689, 37647, 37605, 37562, 37520, 37478, 37443, 37409,
+	37367, 37315, 37256, 37197, 37138, 37068, 36992, 36932, 36908, 36891,
+	36874, 36851, 36801, 36656, 36341, 35821, 35103, 33994, 31915, 30740,
+};
+
 int nova_battery_percent(int mv)
 {
-	if (mv <= 0)
+	static unsigned int last_refresh_ms;
+	unsigned int now_ms = (unsigned int)get_timer(0);
+	int in10;
+	int i;
+
+	if (fg_swocv_v <= 30000 || (now_ms - last_refresh_ms) >= 2000) {
+		unsigned int bat_vol = 0;
+		signed int bat_cur = 0;
+
+		do_ptim_gauge(&bat_vol, &bat_cur);
+		if (bat_vol > 30000)
+			fg_swocv_v = (signed int)bat_vol;
+		last_refresh_ms = now_ms;
+	}
+
+	if (fg_swocv_v > 30000)
+		in10 = fg_swocv_v;
+	else if (mv > 0)
+		in10 = mv * 10;
+	else
 		return -1;
-	if (mv <= 3400)
-		return 0;
-	if (mv >= 4300)
+
+	if (in10 >= bat_ocv_profile[0])
 		return 100;
-	if (mv < 3680)
-		return (mv - 3400) * 15 / 280;
-	if (mv < 3850)
-		return 15 + (mv - 3680) * 35 / 170;
-	if (mv < 4100)
-		return 50 + (mv - 3850) * 35 / 250;
-	return 85 + (mv - 4100) * 15 / 200;
+
+	for (i = 0; i < 99; i++) {
+		int hi = bat_ocv_profile[i];
+		int lo = bat_ocv_profile[i + 1];
+
+		if (in10 <= hi && in10 >= lo) {
+			int soc1000 = (100 - i) * 1000;
+
+			if (hi > lo)
+				soc1000 -= (hi - in10) * 1000 / (hi - lo);
+			return soc1000 / 1000;
+		}
+	}
+	return 0;
 }
 
 u32 nova_ram_total_mb(void)
