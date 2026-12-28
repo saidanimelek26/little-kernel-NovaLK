@@ -56,6 +56,13 @@ extern LCM_DRIVER hct_rm68200_dsi_vdo_hd_cpt;
 extern LCM_DRIVER hct_nt35521s_dsi_vdo_hd_boe_50_xld;
 extern LCM_DRIVER hct_hx8394d_dsi_vdo_hd_cmi;
 extern LCM_DRIVER hx83102d_hdp_dsi_vdo_truly_truly_zal3251_lcm_drv;
+extern LCM_DRIVER nt36525b_hdp_dsi_vdo_hlt_al2350_lcm_drv;
+extern LCM_DRIVER nt36525b_hdp_dsi_vdo_boe_al2350_lcm_drv;
+extern LCM_DRIVER nt36525b_hdp_dsi_vdo_djn_al2350_lcm_drv;
+extern LCM_DRIVER ili9881h_hdp_dsi_vdo_inx_al2350_lcm_drv;
+extern LCM_DRIVER ili9881h_hdp_dsi_vdo_inx_tt_al2350_lcm_drv;
+extern LCM_DRIVER ili9881h_hdp_dsi_vdo_txd_al2350_lcm_drv;
+extern LCM_DRIVER ili9881h_hdp_dsi_vdo_txd_auo_al2350_lcm_drv;
 
 LCM_DRIVER *lcm_driver_list[] = {
 #if defined(HCT_OTM1285A_DSI_VDO_HD_BOE)
@@ -88,6 +95,34 @@ LCM_DRIVER *lcm_driver_list[] = {
 
 #if defined(HX83102D_HDP_DSI_VDO_TRULY_TRULY_ZAL3251)
        &hx83102d_hdp_dsi_vdo_truly_truly_zal3251_lcm_drv,
+#endif
+
+#if defined(ILI9881H_HDP_DSI_VDO_INX_TT_AL2350)
+       &ili9881h_hdp_dsi_vdo_inx_tt_al2350_lcm_drv,
+#endif
+
+#if defined(ILI9881H_HDP_DSI_VDO_INX_AL2350)
+       &ili9881h_hdp_dsi_vdo_inx_al2350_lcm_drv,
+#endif
+
+#if defined(NT36525B_HDP_DSI_VDO_HLT_AL2350)
+       &nt36525b_hdp_dsi_vdo_hlt_al2350_lcm_drv,
+#endif
+
+#if defined(NT36525B_HDP_DSI_VDO_BOE_AL2350)
+       &nt36525b_hdp_dsi_vdo_boe_al2350_lcm_drv,
+#endif
+
+#if defined(ILI9881H_HDP_DSI_VDO_TXD_AL2350)
+       &ili9881h_hdp_dsi_vdo_txd_al2350_lcm_drv,
+#endif
+
+#if defined(NT36525B_HDP_DSI_VDO_DJN_AL2350)
+       &nt36525b_hdp_dsi_vdo_djn_al2350_lcm_drv,
+#endif
+
+#if defined(ILI9881H_HDP_DSI_VDO_TXD_AUO_AL2350)
+       &ili9881h_hdp_dsi_vdo_txd_auo_al2350_lcm_drv,
 #endif
 };
 

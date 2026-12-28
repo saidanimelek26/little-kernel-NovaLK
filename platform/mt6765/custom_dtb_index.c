@@ -31,6 +31,9 @@
 
 #include <odm_mdtbo.h>                  // for customized_get_odm_mdtbo_index()
 #include <debug.h>                      // for dprintf()
+#if defined(ILI9881H_HDP_DSI_VDO_INX_AL2350) || defined(NT36525B_HDP_DSI_VDO_HLT_AL2350)
+#include <platform/mt_gpio.h>
+#endif
 
 /******************************************************************************
 * ODM DTBO entry selection for Realme C21 / RMX3201 (project 20701)
@@ -69,6 +72,38 @@
 ******************************************************************************/
 int customized_get_odm_mdtbo_index(void)
 {
+#if defined(ILI9881H_HDP_DSI_VDO_INX_AL2350) || defined(NT36525B_HDP_DSI_VDO_HLT_AL2350)
+	/* OPPO A31 (CPH2015): board id from GPIO163/GPIO164 straps.
+	 * Stock LK mapping (customized_get_odm_mdtbo_index):
+	 *   GPIO163=0, GPIO164=1 -> Phone (MTK0891), dtb idx = 1
+	 *   GPIO163=0, GPIO164=0 -> SEVB (MTK0963), dtb idx = 0
+	 *   GPIO163=1, GPIO164=0 -> Unknown, dtb idx = 2
+	 *   GPIO163=1, GPIO164=1 -> Unknown, dtb idx = 0 */
+	unsigned int id0, id1;
+
+	mt_set_gpio_mode(GPIO163 | 0x80000000, GPIO_MODE_GPIO);
+	mt_set_gpio_dir(GPIO163 | 0x80000000, GPIO_DIR_IN);
+	mt_set_gpio_mode(GPIO164 | 0x80000000, GPIO_MODE_GPIO);
+	mt_set_gpio_dir(GPIO164 | 0x80000000, GPIO_DIR_IN);
+	id0 = mt_get_gpio_in(GPIO163 | 0x80000000);
+	id1 = mt_get_gpio_in(GPIO164 | 0x80000000);
+	dprintf(INFO, "A31 PCB_ID: GPIO163=%u GPIO164=%u\n", id0, id1);
+	if (id0 == 1 && id1 == 1) {
+		dprintf(INFO, "PCB_ID: Unknown, dtb idx = 0\n");
+		return 0;
+	}
+	if (id0 == 1) {
+		dprintf(INFO, "PCB_ID: Unknown, dtb idx = 2\n");
+		return 2;
+	}
+	if (id1 == 1) {
+		dprintf(INFO, "PCB_ID: Phone (MTK0891), dtb idx = 1\n");
+		return 1;
+	}
+	dprintf(INFO, "PCB_ID: SEVB (MTK0963), dtb idx = 0\n");
+	return 0;
+#else
 	dprintf(INFO, "C21/20701: PCB_ID high, dtb idx = 1\n");
 	return 1;
+#endif
 }
