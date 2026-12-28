@@ -37,11 +37,13 @@ MTK_LCM_PHYSICAL_ROTATION = 0
 CUSTOM_LK_LCM = "nt36525b_txd_psc_hdp_dsi_vdo_lcm hx83102d_truly_psc_hdp_dsi_vdo_lcm hx83102d_hlt_psc_hdp_dsi_vdo_lcm ilt9882n_ls_psc_hdp_dsi_vdo_lcm ilt9882n_truly_psc_hdp_dsi_vdo_lcm ilt9881h_ls_psc_hdp_dsi_vdo_lcm nt36525b_hlt_psc_hdp_dsi_vdo_lcm nt36525b_hlt_psc_boe_hdp_dsi_vdo_lcm Simulator_dsi_psc_vdo_default_NoPanel"
 DEFINES += MTK_ROUND_CORNER_SUPPORT
 
-# Touch (Himax HX83102D on SPI2) support for the boot menu.
+# Touch (Himax HX83102D) support for the boot menu.
 # Set to "no" to build a keys-only boot menu.
 MTK_TPD_SUPPORT = yes
 
-# The C21 touch controller is wired to SPI2 (0x11012000), not I2C.
+# The touch controller is wired to SPI2 (0x11012000) or SPI3 (0x11013000),
+# not I2C, depending on the board.  The firmware images in
+# platform/common/touch/fw/ are taken from vendor.img (tp/206A1).
 # platform/mt6765 has no SPI driver of its own, so pull in the generic
 # MTK SPI controller from platform/common/spi.
 MTK_SPI_SUPPORT = yes

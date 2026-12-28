@@ -153,9 +153,22 @@ static u32 himax_spi_cg_bit = (1u << 9);	/* SPI2 in INFRA CG2 */
 #define HIMAX_STREAM_HDR	6
 #define HIMAX_FIFO_DEPTH	32
 
-/* The image is linked in by hx83102d_fw.S. */
+/* Firmware images linked in by hx83102d_fw.S. */
 extern const u8 hx83102d_fw_img[];
 extern const u8 hx83102d_fw_img_end[];
+extern const u8 hx83102d_206a1_fw_img[];
+extern const u8 hx83102d_206a1_fw_img_end[];
+extern const u8 hx83102d_206a1_hlt_fw_img[];
+extern const u8 hx83102d_206a1_hlt_fw_img_end[];
+
+extern const char *primary_display_get_lcm_name(void) __attribute__((weak));
+
+struct himax_fw_image {
+	const u8 *img;
+	const u8 *end;
+	const char *name;
+	int id;
+};
 
 /*
  * Transfer buffers.  The SPI core switches to DMA above 32 bytes and
@@ -908,10 +921,8 @@ static int himax_sense_on(void)
  * Download the firmware.  Returns 0 when every block was verified by the
  * controller's own CRC engine.
  */
-static int himax_fw_download(void)
+static int himax_fw_download(const u8 *fw, u32 fw_len)
 {
-	const u8 *fw = hx83102d_fw_img;
-	u32 fw_len = (u32)(hx83102d_fw_img_end - hx83102d_fw_img);
 	const struct himax_part *ovl = NULL;
 	u32 reply;
 	u32 v;
@@ -1008,6 +1019,38 @@ static int himax_fw_download(void)
 	return 0;
 }
 
+static int himax_fw_select(struct himax_fw_image *list)
+{
+	const char *lcm = NULL;
+
+	if (primary_display_get_lcm_name)
+		lcm = primary_display_get_lcm_name();
+
+	dprintf(CRITICAL, "tpd: lcm '%s'\n", lcm ? lcm : "?");
+
+	list[0].img = hx83102d_206a1_fw_img;
+	list[0].end = hx83102d_206a1_fw_img_end;
+	list[0].name = "206a1";
+	list[0].id = 1;
+	list[1].img = hx83102d_206a1_hlt_fw_img;
+	list[1].end = hx83102d_206a1_hlt_fw_img_end;
+	list[1].name = "206a1-hlt_b8";
+	list[1].id = 2;
+	list[2].img = hx83102d_fw_img;
+	list[2].end = hx83102d_fw_img_end;
+	list[2].name = "legacy-truly";
+	list[2].id = 3;
+
+	if (lcm && strstr(lcm, "hx83102d_hlt")) {
+		struct himax_fw_image first = list[0];
+
+		list[0] = list[1];
+		list[1] = first;
+	}
+
+	return 3;
+}
+
 /* ------------------------------------------------------------------ */
 /* Probe                                                              */
 /* ------------------------------------------------------------------ */
@@ -1016,7 +1059,11 @@ static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
 			       int msb_first, u32 speed_hz, u32 *product_id)
 {
 	struct mtk_spi_bus_config cfg;
+	struct himax_fw_image fw_list[3];
+	int fw_count;
+	int fw_ok;
 	int attempt;
+	int f;
 	int ret;
 
 	himax_spi_reg_base = base;
@@ -1033,6 +1080,8 @@ static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
 
 	memset(&DIAG, 0, sizeof(DIAG));
 	DIAG.last_cnt = 0xff;
+
+	fw_count = himax_fw_select(fw_list);
 
 	DIAG.stage = TPD_STAGE_PADS;
 	himax_spi_pads_init();
@@ -1129,7 +1178,21 @@ static int himax_spi_probe_one(u32 base, int rst_gpio, u32 cg_bit,
 			himax_spi_bus, DIAG.id, DIAG.id_raw[0], DIAG.id_raw[1],
 			DIAG.id_raw[2], DIAG.id_raw[3]);
 
-		if (himax_fw_download() == 0) {
+		fw_ok = 0;
+		for (f = 0; f < fw_count; f++) {
+			dprintf(CRITICAL, "tpd: try fw %s\n", fw_list[f].name);
+			if (himax_fw_download(fw_list[f].img,
+					      (u32)(fw_list[f].end -
+						    fw_list[f].img)) == 0) {
+				DIAG.fw_id = fw_list[f].id;
+				fw_ok = 1;
+				break;
+			}
+			if (himax_spi_dead)
+				break;
+		}
+
+		if (fw_ok) {
 			DIAG.err = TPD_ERR_NONE;
 			break;
 		}

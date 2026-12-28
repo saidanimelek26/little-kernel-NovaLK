@@ -6,8 +6,8 @@
 /*
  * NovaLK touch panel framework.
  *
- * Only the Himax HX83102D controller (Realme C21 / RMX3201) is
- * supported, over SPI2.  tpd_init() probes it, downloads the zero-flash
+ * Only the Himax HX83102D controller is supported, over SPI.
+ * tpd_init() probes it, downloads the zero-flash
  * firmware into its SRAM and never blocks the boot if anything fails:
  * touch simply stays disabled and the boot menu keeps working with the
  * hardware keys and its timeout.
@@ -81,6 +81,7 @@ struct tpd_diag {
 	int reload_dis_ok;	/* flash reload disable read back correctly */
 	int handshake_ok;	/* firmware answered 0xEC 0x01 */
 	int attempts;		/* full bring-up attempts */
+	int fw_id;		/* 1 = 206a1, 2 = 206a1 hlt_b8, 3 = legacy */
 
 	/* runtime */
 	int int_level;		/* IRQ line (GPIO0), 0 = controller has data */

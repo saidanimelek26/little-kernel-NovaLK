@@ -153,7 +153,7 @@ int tpd_init(void)
 		return 0;
 
 	/*
-	 * 0. The C21 touch controller is wired to SPI2, not I2C.  This is
+	 * 0. The touch controller is wired to SPI, not I2C.  This is
 	 *    the path that works on the device: the I2C bus scan below never
 	 *    succeeds because nothing ACKs at 0x48.
 	 */
@@ -346,11 +346,11 @@ int tpd_diag_line(int line, char *buf, int len)
 				tpd_stage_name(d->stage), tpd_err_name(d->err));
 	case 1:
 		return snprintf(buf, len,
-			"id %06x link %d off %d parts %d crc %d/%d/%d dma-fb %d hs %d rl %d try %d",
+			"id %06x link %d off %d parts %d crc %d/%d/%d dma-fb %d hs %d rl %d try %d fw %d",
 			d->id, d->link_ok, d->sense_off_ok, d->nparts,
 			d->crc_main_tries, d->crc_cfg_tries, d->crc_ovl_tries,
 			d->dma_fallback, d->handshake_ok, d->reload_dis_ok,
-			d->attempts);
+			d->attempts, d->fw_id);
 	default:
 		return snprintf(buf, len,
 			"int %d fr %u idle %u tch %u bad %u zero %u err %u flip %d cnt %02x raw %d,%d",
