@@ -153,6 +153,17 @@ int yellow_state_warning(void)
 
 int orange_state_warning(void)
 {
+#ifdef TARGET_X665E_H6126
+	video_clean_screen();
+	video_set_cursor(video_get_rows() / 2, 0);
+	video_printf("Orange State\n\n");
+	video_printf("Your device has been unlocked and can't be trusted\n");
+	video_printf("Your device will boot in 5 seconds\n");
+	mtk_wdt_restart();
+	mdelay(5000);
+	mtk_wdt_restart();
+	return 0;
+#else
 	/*
 	 * C21/RMX3201: the orange-state screen is informational only.  It has
 	 * no key-wait loop, so volume/power keys cannot dismiss it.  Keep the
@@ -160,6 +171,7 @@ int orange_state_warning(void)
 	 * draw the warning; boot straight to the kernel logo instead.
 	 */
 	return 0;
+#endif
 }
 
 int red_state_warning(const char *img_name)
@@ -263,6 +275,20 @@ int set_boot_state_to_cmdline()
 {
 	int ret = 0;
 
+#ifdef TARGET_X665E_H6126
+	u8 fec_cloud_flag = 0;
+	char fec_cmdline[48];
+
+	if (partition_exists("proinfo") == PART_OK &&
+	    partition_read("proinfo", (off_t)0x280101, &fec_cloud_flag, 1) < 0) {
+		pal_log_err("[FEC_CLOUD_FLAG]read fec cloud flag failed\n");
+		fec_cloud_flag = 0;
+	}
+	snprintf(fec_cmdline, sizeof(fec_cmdline),
+		 "androidboot.otaenablefec=%d", fec_cloud_flag);
+	cmdline_append(fec_cmdline);
+#endif
+
 	/*
 	 * Report the state selected by load_vfy_boot().  For an unlocked
 	 * device that is BOOT_STATE_ORANGE, matching the stock MTK
@@ -273,12 +299,14 @@ int set_boot_state_to_cmdline()
 	switch (g_boot_state) {
 	case BOOT_STATE_ORANGE:
 		cmdline_append("androidboot.verifiedbootstate=orange");
+#ifndef TARGET_X665E_H6126
 		/*
 		 * The stock AVB cmdline also exports the real lock state.
 		 * The target device is unlocked; this keeps Android's
 		 * ro.boot.vbmeta.device_state consistent with orange.
 		 */
 		cmdline_append("androidboot.vbmeta.device_state=unlocked");
+#endif
 		break;
 	case BOOT_STATE_YELLOW:
 		cmdline_append("androidboot.verifiedbootstate=yellow");

@@ -804,6 +804,7 @@ end:
 	return ret;
 }
 
+#ifndef TARGET_X665E_H6126
 /*
  * Realme C21 / RMX3201 (project 20701 / 0x50DD).
  *
@@ -972,6 +973,7 @@ static void c21_kpd_fixup(void *fdt)
 
 	pal_log_err("[C21] kpd: pwrkey=8, rstkey=17, recovery=1, factory=0\n");
 }
+#endif
 
 int32_t prepare_kernel_dtb(void)
 {
@@ -1035,6 +1037,7 @@ int32_t prepare_kernel_dtb(void)
 		ret = -2;
 	}
 
+#ifndef TARGET_X665E_H6126
 	/* Hardcoded Bootargs Injection: Ensuring LCM is passed to kernel */
 	int chosen_node = fdt_path_offset(get_kernel_fdt(), "/chosen");
 	if (chosen_node >= 0) {
@@ -1054,6 +1057,7 @@ int32_t prepare_kernel_dtb(void)
 	} else {
 		pal_log_err("CRITICAL: /chosen node not found, cannot inject bootargs!\n");
 	}
+#endif
 
 end:
 	if (dtbo)
@@ -1066,9 +1070,11 @@ end:
 	if (ret == 0) {
 		if (dtb_dconfig_overlay(get_kernel_fdt()) == FALSE)
 			pal_log_err("dconfig DT overlay failed, system may not bootable!\n");
+#ifndef TARGET_X665E_H6126
 		c21_oplus_project_fixup(get_kernel_fdt());
 		c21_camera_fixup(get_kernel_fdt());
 		c21_kpd_fixup(get_kernel_fdt());
+#endif
 	}
 	return ret;
 }

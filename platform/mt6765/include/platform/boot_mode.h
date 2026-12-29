@@ -177,6 +177,13 @@ typedef struct {
 	u32	meta_log_disable;
 	u32     fast_meta_gpio;
 	u32	gz_addr;
+#ifdef TARGET_X665E_H6126
+	/* Transsion preloader fields appended after the MTK boot arguments. */
+	u64	tkv_base;
+	u32	printk_ctrl;
+	u32	mem_index;
+	u8	emmc_cid[16];
+#endif
 } BOOT_ARGUMENT;
 
 

@@ -223,8 +223,13 @@ static void menu_draw_all(int select, int power_armed, int timeout_rem_ms, int t
 	gfx_draw_text_shadow(x, g_brand_y, 5, t->accent, "Nova");
 	gfx_draw_text_shadow(x + nova_w, g_brand_y, 5, 0xFFFFFF, "LK");
 
+#ifdef TARGET_X665E_H6126
+	gfx_draw_pill((g_w - 380) / 2, g_brand_y + 92, 380, 42,
+		      0x142038, 0xE2ECFF, "INFINIX HOT 12i  -  X665E", 2);
+#else
 	gfx_draw_pill((g_w - 380) / 2, g_brand_y + 92, 380, 42,
 		      0x142038, 0xE2ECFF, "REALME C21  -  RMX3201", 2);
+#endif
 
 	pw = gfx_text_width(2, NOVALK_CREDIT_PREFIX);
 	nw = gfx_text_width(2, NOVALK_CREDIT_NAME);

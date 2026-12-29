@@ -133,13 +133,22 @@ static void draw_hero_widget(void)
 	if (tm.tm_year >= 2000 && tm.tm_hour < 24 && tm.tm_min < 60) {
 		snprintf(clk, sizeof(clk), "%02u:%02u",
 			 (unsigned)tm.tm_hour, (unsigned)tm.tm_min);
+#ifdef TARGET_X665E_H6126
+		snprintf(sub, sizeof(sub), "%04u-%02u-%02u  INFINIX HOT 12i",
+			 (unsigned)tm.tm_year, (unsigned)tm.tm_mon, (unsigned)tm.tm_mday);
+#else
 		snprintf(sub, sizeof(sub), "%04u-%02u-%02u  REALME C21",
 			 (unsigned)tm.tm_year, (unsigned)tm.tm_mon, (unsigned)tm.tm_mday);
+#endif
 	} else {
 		u32 up = nova_uptime_s();
 		snprintf(clk, sizeof(clk), "%02u:%02u",
 			 (unsigned)((up / 60u) % 60u), (unsigned)(up % 60u));
+#ifdef TARGET_X665E_H6126
+		snprintf(sub, sizeof(sub), "INFINIX HOT 12i  -  MT6765");
+#else
 		snprintf(sub, sizeof(sub), "REALME C21  -  MT6765");
+#endif
 	}
 
 	gfx_draw_text_shadow(g_hero_r.x + 28, g_hero_r.y + 24, 6, 0xFFFFFF, clk);

@@ -485,9 +485,17 @@ static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 	if (ret)
 		goto end;
 #ifdef MTK_AB_OTA_UPDATER
+#ifdef TARGET_X665E_H6126
+	if (snprintf(vboot_cmdline_ab, TMPBUF_SIZE,
+		 "androidboot.slot_suffix=%s androidboot.slot=%s "
+		 "androidboot.successful_boot=%d androidboot.rollback=%d",
+		 suffix, suffix + 1, get_bootup_status(suffix),
+		 get_bootctrl_rollback_flag()) > 0) {
+#else
 	if (snprintf(vboot_cmdline_ab, TMPBUF_SIZE,
 		 "androidboot.slot_suffix=%s androidboot.slot=%s",
 		 suffix, suffix + 1) > 0) {
+#endif
 		cmdline_append(vboot_cmdline_ab);
 	}
 	else {

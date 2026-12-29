@@ -38,6 +38,8 @@
 /*platform dependent address*/
 #ifdef MTK_MINIMUM_SCP_DRAM_SIZE
 #define SCP_DRAM_SIZE       0x00180000  // mblock_reserve requires max 1.5 MB
+#elif defined(TARGET_X665E_H6126)
+#define SCP_DRAM_SIZE       0x00600000  // mblock_reserve requires max 6 MB(1MB platform image, 5MB overlay)
 #else
 /*
  * OPPO stock LK reserves 7MB here. The last 1MB (dram_addr + 0x600000)

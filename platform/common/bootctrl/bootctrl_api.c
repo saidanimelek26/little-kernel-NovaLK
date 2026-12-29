@@ -322,6 +322,21 @@ uint8_t get_retry_count(const char *suffix)
 	return metadata.slot_info[slot].tries_remaining;
 }
 
+int get_bootctrl_rollback_flag(void)
+{
+	struct bootloader_control metadata;
+	int flag;
+
+	if (read_write_partition_info(&metadata, READ_PARTITION) < 0)
+		return 0;
+
+	flag = metadata.reserved1[7];
+	metadata.reserved1[7] = 0;
+	read_write_partition_info(&metadata, WRITE_PARTITION);
+
+	return flag;
+}
+
 /* Return value:
 	0: phone does not boot to home screen yet
 	1: phone already boots to home screen

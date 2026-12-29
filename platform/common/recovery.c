@@ -235,6 +235,11 @@ BOOL recovery_check_command_trigger(void)
 	free(pdata);
 
 	if (strcmp(misc_msg.command, "boot-recovery")==0) {
+#ifdef TARGET_X665E_H6126
+		dprintf(INFO, "boot-recovery command detected\n");
+		g_boot_mode = RECOVERY_BOOT;
+		return TRUE;
+#else
 		/*
 		 * C21/RMX3201: Android writes a sticky boot-recovery command
 		 * when FBE fails.  The recovery image on this device is signed
@@ -247,9 +252,15 @@ BOOL recovery_check_command_trigger(void)
 		recovery_clear_command();
 		g_boot_mode = NORMAL_BOOT;
 		return FALSE;
+#endif
 	}
 
 	if (strcmp(misc_msg.command, "boot-fastboot")==0) {
+#ifdef TARGET_X665E_H6126
+		dprintf(INFO, "boot-fastboot command detected\n");
+		g_boot_mode = RECOVERY_BOOT;
+		return TRUE;
+#else
 		/*
 		 * C21/RMX3201: boot-fastboot is a one-shot Android request for
 		 * fastbootd.  Nothing used to clear it when fastbootd was never
@@ -261,6 +272,7 @@ BOOL recovery_check_command_trigger(void)
 		recovery_clear_command();
 		g_boot_mode = NORMAL_BOOT;
 		return FALSE;
+#endif
 	}
 
 	return FALSE;

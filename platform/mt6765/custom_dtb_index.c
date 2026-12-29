@@ -31,6 +31,9 @@
 
 #include <odm_mdtbo.h>                  // for customized_get_odm_mdtbo_index()
 #include <debug.h>                      // for dprintf()
+#ifdef TARGET_X665E_H6126
+#include <platform/mt_gpio.h>
+#endif
 
 /******************************************************************************
 * ODM DTBO entry selection for Realme C21 / RMX3201 (project 20701)
@@ -67,8 +70,35 @@
 * NOTE: the string "C21/20701: PCB_ID high" is grepped by
 *       .github/workflows/build.yml after the build - keep it.
 ******************************************************************************/
+#ifdef TARGET_X665E_H6126
+int customized_get_odm_mdtbo_index(void)
+{
+	int pin163 = mt_get_gpio_in(0x800000a3);
+	int pin164 = mt_get_gpio_in(0x800000a4);
+
+	dprintf(INFO, "pin163 = %d, pin164 = %d\n", pin163, pin164);
+
+	if (pin163 == 1) {
+		if (pin164 != 1) {
+			dprintf(INFO, "Error: PCB_ID: Unknown, dtb idx = %d\n", 2);
+			return 2;
+		}
+		dprintf(INFO, "Error: PCB_ID: Unknown, dtb idx = %d\n", 0);
+		return 0;
+	}
+
+	if (pin164 != 1) {
+		dprintf(INFO, "PCB_ID: SEVB (MTK0963), dtb idx = %d\n", 0);
+		return 0;
+	}
+
+	dprintf(INFO, "PCB_ID: Phone (MTK0891), dtb idx = %d\n", 1);
+	return 1;
+}
+#else
 int customized_get_odm_mdtbo_index(void)
 {
 	dprintf(INFO, "C21/20701: PCB_ID high, dtb idx = 1\n");
 	return 1;
 }
+#endif

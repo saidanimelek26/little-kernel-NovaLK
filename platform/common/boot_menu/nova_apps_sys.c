@@ -99,7 +99,11 @@ static void info_draw_all(struct nova_rect *back_btn, int touch_ok)
 
 	y = c2.y + 66;
 	gfx_draw_text(c2.x + 24, y, 2, t->text_dim, "DEVICE");
+#ifdef TARGET_X665E_H6126
+	gfx_draw_text_right(c2.x + c2.w - 24, y, 2, 0xFFFFFF, "Infinix Hot 12i (X665E)");
+#else
 	gfx_draw_text_right(c2.x + c2.w - 24, y, 2, 0xFFFFFF, "Realme C21 (RMX3201)");
+#endif
 	y += 50;
 
 	gfx_draw_text(c2.x + 24, y, 2, t->text_dim, "SOC / REV");

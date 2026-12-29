@@ -31,6 +31,7 @@ struct keypad_dts_data {
 	u32 kpd_hw_factory_key;
 };
 
+void get_kpd_dts_info(void);
 void set_kpd_pmic_mode(void);
 void disable_PMIC_kpd_clock(void);
 void enable_PMIC_kpd_clock(void);

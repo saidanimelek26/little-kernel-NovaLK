@@ -67,6 +67,7 @@ void get_kpd_dts_info(void)
 		kpd_dts_data.kpd_hw_map_num = kpd_fdt_getprop_u32(get_lk_overlayed_dtb(), offset, "mediatek,kpd-hw-map-num");
 		kpd_fdt_getprop_u32_array(get_lk_overlayed_dtb(), offset, "mediatek,kpd-hw-init-map", (char *)kpd_dts_data.kpd_hw_init_map, KPD_NUM_KEYS * 4);
 
+#ifndef TARGET_X665E_H6126
 		/*
 		 * C21 / RMX3201 (20701) safety defaults.
 		 *
@@ -102,15 +103,23 @@ void get_kpd_dts_info(void)
 					kpd_dts_data.kpd_hw_pwrkey, kpd_dts_data.kpd_hw_rstkey,
 					kpd_dts_data.kpd_hw_recovery_key, kpd_dts_data.kpd_hw_factory_key);
 		}
+#endif
 
 		kpd_dts_init_done = 1;
 	} else {
-		/* keypad dts not found: use the C21 / RMX3201 stock values */
+		/* keypad dts not found: use the target defaults */
 		dprintf(CRITICAL, "keypad dts not found, using default setting\n");
+#ifdef TARGET_X665E_H6126
+		kpd_dts_data.kpd_hw_pwrkey = 8;
+		kpd_dts_data.kpd_hw_rstkey = 0;
+		kpd_dts_data.kpd_hw_recovery_key = 0;
+		kpd_dts_data.kpd_hw_factory_key = 1;
+#else
 		kpd_dts_data.kpd_hw_pwrkey = 8;
 		kpd_dts_data.kpd_hw_rstkey = 17;
 		kpd_dts_data.kpd_hw_recovery_key = 1;
 		kpd_dts_data.kpd_hw_factory_key = 0;
+#endif
 	}
 #ifdef MT65XX_FACTORY_KEY
 	dprintf(CRITICAL, "MT65XX_FACTORY_KEY 0x%x\n",MT65XX_FACTORY_KEY);
@@ -263,7 +272,7 @@ BOOL mtk_detect_key(unsigned short key) /* key: HW keycode */
 		return FALSE;
 	}
 
-#ifdef MTK_PMIC_RST_KEY
+#if defined(MTK_PMIC_RST_KEY) && !defined(TARGET_X665E_H6126)
 	if (key == MTK_PMIC_RST_KEY) {
 		/*
 		 * MTK routes the "reset/home" key through the PMIC, but on

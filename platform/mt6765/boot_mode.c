@@ -48,11 +48,28 @@
 #include <env.h>
 #include <boot_menu.h>
 #include <recovery.h>
+#ifdef TARGET_X665E_H6126
+#include <part_interface.h>
+#endif
 
 // global variable for specifying boot mode (default = NORMAL)
 BOOTMODE g_boot_mode = NORMAL_BOOT;
 #ifdef MTK_KERNEL_POWER_OFF_CHARGING
 extern BOOL kernel_power_off_charging_detection(void);
+#endif
+
+#ifdef TARGET_X665E_H6126
+static int x665e_factory_mode_disabled(void)
+{
+	u8 flag = 0;
+	int ret;
+
+	ret = partition_read("proinfo", (off_t)0x332, &flag, 1);
+	if (ret < 0)
+		dprintf(CRITICAL, "[Read Proinfo] read enable_factory flag failed!\n");
+	dprintf(INFO, "[Read Proinfo] enable_factory: %d\n", flag);
+	return flag != 1;
+}
 #endif
 
 BOOL meta_mode_check(void)
@@ -172,7 +189,52 @@ void boot_mode_select(void)
 	}
 #endif
 
-#if defined (HAVE_LK_TEXT_MENU)
+#if defined (HAVE_LK_TEXT_MENU) && defined(TARGET_X665E_H6126)
+	if (g_boot_arg->sec_limit.magic_num == 0x4C4C4C4C) {
+		if (g_boot_arg->sec_limit.forbid_mode == F_FACTORY_MODE) {
+			dprintf(CRITICAL, "%s Forbidden\n", MODULE_NAME);
+			factory_forbidden = 1;
+		}
+	}
+	if (mtk_detect_pmic_just_rst()) {
+		factory_forbidden = 1;
+	}
+
+	if (Check_RTC_Recovery_Mode() ||
+	    (mtk_wdt_restart_reason() == MTK_WDT_NONRST2_BOOT_RECOVERY)) {
+		g_boot_mode = RECOVERY_BOOT;
+		return;
+	}
+
+	if (recovery_check_command_trigger())
+		return;
+
+	get_kpd_dts_info();
+	dprintf(INFO, "eng build\n");
+	ulong begin = get_timer(0);
+	while (get_timer(begin) < 50) {
+		if (!factory_forbidden) {
+			if (mtk_detect_key(MT65XX_FACTORY_KEY)) {
+				dprintf(INFO, "%s Detect key\n", MODULE_NAME);
+				if (x665e_factory_mode_disabled()) {
+					dprintf(INFO, "%s Disable factory mode\n", MODULE_NAME);
+					g_boot_mode = NORMAL_BOOT;
+					return;
+				}
+				dprintf(INFO, "%s Enable factory mode\n", MODULE_NAME);
+				g_boot_mode = FACTORY_BOOT;
+				return;
+			}
+		}
+		if (mtk_detect_key(MT65XX_RECOVERY_KEY)) {
+			dprintf(INFO, "%s Detect cal key\n", MODULE_NAME);
+			dprintf(INFO, "%s Enable recovery mode\n", MODULE_NAME);
+			g_boot_mode = RECOVERY_BOOT;
+			return;
+		}
+	}
+	(void)factory_forbidden;
+#elif defined (HAVE_LK_TEXT_MENU)
 	/*If forbidden mode is factory, cacel the factory key detection*/
 	if (g_boot_arg->sec_limit.magic_num == 0x4C4C4C4C) {
 		if (g_boot_arg->sec_limit.forbid_mode == F_FACTORY_MODE) {

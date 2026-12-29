@@ -88,6 +88,8 @@ static void odin_info_collect(void)
 
 #ifdef SAMSUNG_ODIN_MODEL
 	odin_info_add("MODEL", SAMSUNG_ODIN_MODEL, 0x38BDF8);
+#elif defined(TARGET_X665E_H6126)
+	odin_info_add("MODEL", "X665E", 0x38BDF8);
 #else
 	odin_info_add("MODEL", "RMX3201", 0x38BDF8);
 #endif
@@ -362,8 +364,13 @@ void novalk_odin_ui_show(void)
 	gfx_draw_app_icon(g_hero_r.x + 24, g_hero_r.y + 24, 88,
 			  ICON_DOWNLOAD, 0x0284C7, 0x0EA5E9, 0);
 	gfx_draw_text_shadow(g_hero_r.x + 134, g_hero_r.y + 26, 3, 0xFFFFFF, "DOWNLOAD MODE");
+#ifdef TARGET_X665E_H6126
+	gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, 0x38BDF8,
+		      "INFINIX HOT 12i  -  ODIN / AT");
+#else
 	gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, 0x38BDF8,
 		      "REALME C21  -  ODIN / AT");
+#endif
 	y += g_hero_r.h + 22;
 
 	g_info_r.x = mx;

@@ -1,0 +1,80 @@
+# Build config for Infinix Hot 12i X665E (project x665e_h6126, MT6765).
+
+LOCAL_DIR := $(GET_LOCAL_DIR)
+TARGET := x665e_h6126
+MODULES += app/mt_boot \
+           dev/lcm
+
+MTK_EMMC_SUPPORT = yes
+MTK_MMC_COMBO_DRV = yes
+MTK_EMMC_SUPPORT_OTP = yes
+MTK_SMI_SUPPORT = yes
+MTK_KERNEL_POWER_OFF_CHARGING = yes
+DEFINES += MTK_NEW_COMBO_EMMC_SUPPORT
+DEFINES += MTK_GPT_SCHEME_SUPPORT
+
+MTK_CHARGER_NEW_ARCH := yes
+MTK_PUMP_EXPRESS_PLUS_SUPPORT := yes
+MTK_MT6357_PULSE_CHARGER_SUPPORT := yes
+MTK_MT6370_PMU_BLED_SUPPORT := yes
+
+# LCM configuration: all three panels found in the stock LK, in stock order.
+MTK_LCM_PHYSICAL_ROTATION = 0
+CUSTOM_LK_LCM = "ft8057_hdp_dsi_vdo_cw_ctc_x665e td4160_hdp_dsi_vdo_tm_tm_x665e nt36528_hdp_dsi_vdo_cpt_mdt_x665e"
+
+# Keys-only boot menu (touch is not required).
+MTK_TPD_SUPPORT = no
+
+# Boot logo database is 720x1612.
+BOOT_LOGO := hdplus1600
+
+DEBUG := 2
+DEFINES += WITH_DEBUG_UART=1
+
+# SCP/SSPM
+MTK_TINYSYS_SCP_SUPPORT = yes
+MTK_TINYSYS_SSPM_SUPPORT = yes
+
+# Modem configuration
+MTK_PROTOCOL1_RAT_CONFIG = C/Lf/Lt/W/T/G
+
+# Stock display/boot configuration
+SYSTEM_AS_ROOT = no
+MTK_DTBO_FEATURE = yes
+MTK_APPENDED_DTB_SUPPORT = no
+MTK_BACKLIGHT_SMOOTH_SUPPORT = yes
+MTK_LCM_DEVICE_TREE_SUPPORT = no
+MTK_DISPLAY_CUTOUT_POLICY = 0
+
+# Stock security / verified boot / AVB
+MTK_VERIFIED_BOOT_SUPPORT = yes
+MTK_AVB20_SUPPORT := yes
+MTK_SECURITY_SW_SUPPORT = yes
+MTK_BUILD_DEFAULT_UNLOCK := no
+MTK_DM_VERITY_OFF = no
+
+MTK_SEC_FASTBOOT_UNLOCK_SUPPORT := yes
+MTK_SEC_USBDL = no
+MTK_SECURITY_ANTI_ROLLBACK = no
+MTK_EFUSE_WRITER_SUPPORT = no
+MTK_SMC_ID_MGMT = yes
+MTK_GOOGLE_TRUSTY_SUPPORT = no
+SPM_FW_USE_PARTITION = yes
+
+# A/B slots with recovery in the boot ramdisk (stock X665E).
+MTK_AB_OTA_UPDATER = yes
+DEVELOP_STAGE = SB
+MTK_LK_ENABLE_DCM = yes
+MTK_MT22_MODE := H1
+MTK_ENABLE_GENIEZONE = yes
+DEFINES += NO_POWER_OFF=y
+
+# key
+MT6765_USE_FCHR_ENB_KEY = yes
+
+SAMSUNG_ODIN_SUPPORT := yes
+SAMSUNG_ODIN_MODEL := X665E
+
+CERT_WRAP := yes
+CERT_WRAP_STOCK := certs/stock_x665e_lk.img
+CERT_WRAP_MODE := wrap

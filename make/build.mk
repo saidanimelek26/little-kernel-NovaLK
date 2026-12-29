@@ -14,18 +14,32 @@ $(OUTBIN): $(OUTELF)
 	$(NOECHO)$(SIZE) $<
 	$(NOCOPY)$(OBJCOPY) -O binary $< $@
 	$(NOECHO)cp -f $@ $(BUILDDIR)/lk-no-mtk-header.bin
-	$(MKIMAGE) $@ img_hdr_lk.cfg > $(BUILDDIR)/lk_header.bin
+	$(NOECHO)tr -d '\r' < img_hdr_lk.cfg > $(BUILDDIR)/img_hdr_lk.cfg
+	$(MKIMAGE) $@ $(BUILDDIR)/img_hdr_lk.cfg > $(BUILDDIR)/lk_header.bin
 	$(NOECHO)mv $(BUILDDIR)/lk_header.bin $@
+
+MAIN_DTB_HEADER := $(if $(wildcard $(LK_TOP_DIR)/target/$(TARGET)/main_dtb_header.bin),$(LK_TOP_DIR)/target/$(TARGET)/main_dtb_header.bin,$(LK_TOP_DIR)/main_dtb_header.bin)
 
 $(OUTELF)-dtb.img: $(OUTBIN)
 	@echo adding dtb: $@
-	$(NOECHO)cat $< $(LK_TOP_DIR)/main_dtb_header.bin > $@
+	$(NOECHO)cat $< $(MAIN_DTB_HEADER) > $@
 
+CERT_WRAP_MODE ?= wrap
+
+$(OUTELF)-wrap.img: $(OUTELF)-dtb.img $(CERT_WRAP_STOCK) $(LK_TOP_DIR)/scripts/cert_wrap.py
+	@echo "wrapping cert2 ($(CERT_WRAP_MODE)): $@"
+	$(NOECHO)python3 $(LK_TOP_DIR)/scripts/cert_wrap.py --stock $(CERT_WRAP_STOCK) --input $< --out $@ --mode $(CERT_WRAP_MODE)
+
+ifeq ($(CERT_WRAP),yes)
+$(OUTELF)-sign.img: $(OUTELF)-wrap.img
+	@cp -f $< $@
+else
 $(OUTELF)-sign.img: $(OUTELF)-dtb.img
 	@mv $(OUTBIN) $(OUTELF)-bin.img
 	@cp $< $(OUTBIN)
 	@echo signing image: $@
 	$(NOECHO)perl $(LK_TOP_DIR)/scripts/sign/SignTool.pl "$(PROJECT)" "$(PROJECT)" "$(LK_TOP_DIR)/certs" "yes" "2048" "true" "$(BUILDDIR)" "lk.img" "no"
+endif
 
 ifeq ($(ENABLE_TRUSTZONE), 1)
 $(OUTELF): $(ALLOBJS) $(LINKER_SCRIPT) $(OUTPUT_TZ_BIN)

@@ -56,8 +56,23 @@ extern LCM_DRIVER hct_rm68200_dsi_vdo_hd_cpt;
 extern LCM_DRIVER hct_nt35521s_dsi_vdo_hd_boe_50_xld;
 extern LCM_DRIVER hct_hx8394d_dsi_vdo_hd_cmi;
 extern LCM_DRIVER hx83102d_hdp_dsi_vdo_truly_truly_zal3251_lcm_drv;
+extern LCM_DRIVER ft8057_hdp_dsi_vdo_cw_ctc_x665e_lcm_drv;
+extern LCM_DRIVER td4160_hdp_dsi_vdo_tm_tm_x665e_lcm_drv;
+extern LCM_DRIVER nt36528_hdp_dsi_vdo_cpt_mdt_x665e_lcm_drv;
 
 LCM_DRIVER *lcm_driver_list[] = {
+#if defined(FT8057_HDP_DSI_VDO_CW_CTC_X665E)
+       &ft8057_hdp_dsi_vdo_cw_ctc_x665e_lcm_drv,
+#endif
+
+#if defined(TD4160_HDP_DSI_VDO_TM_TM_X665E)
+       &td4160_hdp_dsi_vdo_tm_tm_x665e_lcm_drv,
+#endif
+
+#if defined(NT36528_HDP_DSI_VDO_CPT_MDT_X665E)
+       &nt36528_hdp_dsi_vdo_cpt_mdt_x665e_lcm_drv,
+#endif
+
 #if defined(HCT_OTM1285A_DSI_VDO_HD_BOE)
        &hct_otm1285a_dsi_vdo_hd_boe,
 #endif

@@ -343,8 +343,13 @@ void novalk_fastboot_ui_show(void)
 	gfx_draw_app_icon(g_hero_r.x + 24, g_hero_r.y + 24, 88,
 			  ICON_FASTBOOT, 0x2563EB, 0x06B6D4, 0);
 	gfx_draw_text_shadow(g_hero_r.x + 134, g_hero_r.y + 26, 3, 0xFFFFFF, "FASTBOOT MODE");
+#ifdef TARGET_X665E_H6126
+	gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, t->accent,
+		      "INFINIX HOT 12i  -  USB FASTBOOT");
+#else
 	gfx_draw_text(g_hero_r.x + 134, g_hero_r.y + 82, 2, t->accent,
 		      "REALME C21  -  USB FASTBOOT");
+#endif
 	y += g_hero_r.h + 22;
 
 	g_info_r.x = mx;

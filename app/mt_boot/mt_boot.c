@@ -202,6 +202,67 @@ int shutdown_time;
 int boot_voltage;
 int two_sec_reboot;
 
+#ifdef TARGET_X665E_H6126
+struct x665e_emmc_vendor {
+	u32 id;
+	const char *name;
+};
+
+static const struct x665e_emmc_vendor x665e_emmc_vendors[] = {
+	{ 0x02, "SANDISK" },
+	{ 0x11, "TOSHIBA" },
+	{ 0x13, "MICRON" },
+	{ 0x15, "SAMSUNG" },
+	{ 0x45, "SANDISK_N" },
+	{ 0x90, "HYNIX" },
+	{ 0x70, "KSI" },
+	{ 0x88, "JBL" },
+	{ 0xd6, "JBL" },
+	{ 0xbd6, "HOSING" },
+	{ 0xf4, "BIWIN" },
+	{ 0xfe, "KEYMOS" },
+	{ 0x9b, "YMTC" },
+	{ 0x2c, "HIKSEMI" },
+	{ 0, NULL },
+};
+
+static const char *x665e_emmc_vendor_name(const u8 *cid, int *matched)
+{
+	u32 key;
+	size_t i;
+
+	*matched = 0;
+	for (i = 0; x665e_emmc_vendors[i].name != NULL; i++) {
+		if (x665e_emmc_vendors[i].id == cid[0]) {
+			*matched = 1;
+			break;
+		}
+	}
+	if (!*matched)
+		return NULL;
+
+	key = ((u32)(cid[1] >> 2) << 8) + cid[0];
+	for (i = 0; x665e_emmc_vendors[i].name != NULL; i++) {
+		if (x665e_emmc_vendors[i].id == key)
+			return x665e_emmc_vendors[i].name;
+	}
+
+	return NULL;
+}
+
+static unsigned int x665e_tran_aging_mode(void)
+{
+	u64 size = partition_get_size_by_name("proinfo");
+	u8 flag = 0;
+
+	if (size > 0x3fd49 &&
+	    partition_read("proinfo", (off_t)(size - 0x3fd49), &flag, 1) == 1)
+		return flag ? 1 : 0;
+
+	return 0;
+}
+#endif
+
 #ifdef MTK_AB_OTA_UPDATER
 const char *p_AB_suffix;
 static uint8_t AB_retry_count;
@@ -217,7 +278,11 @@ static uint8_t AB_retry_count;
 #define FDT_SPARE_SIZE		(FDT_BUFF_SIZE + FDT_CHECKER_SIZE)
 #define FDT_BUFF_END	 	"BUFFEND"
 
+#ifdef TARGET_X665E_H6126
+#define DEFAULT_SERIAL_NUM "H6126X665E012345"
+#else
 #define DEFAULT_SERIAL_NUM "0123456789ABCDEF"
+#endif
 
 #define KERNEL_64BITS 1
 #define KERNEL_32BITS 0
@@ -238,7 +303,9 @@ static uint8_t AB_retry_count;
  * Then pass the serial number from cmdline to kernel.
  */
 /* The following option should be defined in project make file. */
+#ifndef TARGET_X665E_H6126
 #define SERIAL_NUM_FROM_BARCODE
+#endif
 
 #if defined(CONFIG_MTK_USB_UNIQUE_SERIAL) || (defined(MTK_SECURITY_SW_SUPPORT) && defined(MTK_SEC_FASTBOOT_UNLOCK_SUPPORT))
 #define SERIALNO_LEN    38  /* from preloader */
@@ -1026,6 +1093,42 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 		pal_log_err("Error: can't search chosen node in device tree\n");
 	}
 
+#ifdef TARGET_X665E_H6126
+	{
+		const void *tran_hw;
+		const char *model;
+
+		tran_hw = fdt_getprop(fdt, offset, "tran_hardware", &status_len);
+		if (tran_hw != NULL) {
+			snprintf(tmpbuf, TMPBUF_SIZE, "tran_hardware=%s",
+				 (const char *)tran_hw);
+			cmdline_append(tmpbuf);
+			dprintf(INFO, "tran_hardware=%s\n", (const char *)tran_hw);
+		}
+
+		model = fdt_getprop(fdt, 0, "model", &status_len);
+		if (model != NULL && strncmp(model, "MT", 2) == 0) {
+			char cpu_model[TMPBUF_SIZE];
+			size_t i = 2;
+			size_t max = sizeof(cpu_model) - 3;
+
+			cpu_model[0] = 'm';
+			cpu_model[1] = 't';
+			while (i < max && model[i] >= '0' && model[i] <= '9') {
+				cpu_model[i] = model[i];
+				i++;
+			}
+			cpu_model[i] = '\0';
+			if (i > 2) {
+				snprintf(tmpbuf, TMPBUF_SIZE, "tran_cpu_model=%s",
+					 cpu_model);
+				cmdline_append(tmpbuf);
+				dprintf(INFO, "tran_cpu_model=%s\n", cpu_model);
+			}
+		}
+	}
+#endif
+
 	kmemleak_status = fdt_getprop(fdt, offset,
 					"kmemleak-status", &status_len);
 	if (kmemleak_status && !strcmp(kmemleak_status, "okay"))
@@ -1193,6 +1296,31 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 			return FALSE;
 		}
 	}
+
+#ifdef TARGET_X665E_H6126
+	snprintf(tmpbuf, TMPBUF_SIZE, "mem_index=%u", g_boot_arg->mem_index);
+	cmdline_append(tmpbuf);
+
+	{
+		int vendor_matched = 0;
+		const char *vendor =
+			x665e_emmc_vendor_name(g_boot_arg->emmc_cid,
+					       &vendor_matched);
+
+		if (vendor_matched) {
+			snprintf(tmpbuf, TMPBUF_SIZE,
+				 "emmc_cid=%s_%x%x%x%x%x%x",
+				 vendor ? vendor : "",
+				 g_boot_arg->emmc_cid[3],
+				 g_boot_arg->emmc_cid[4],
+				 g_boot_arg->emmc_cid[5],
+				 g_boot_arg->emmc_cid[6],
+				 g_boot_arg->emmc_cid[7],
+				 g_boot_arg->emmc_cid[8]);
+			cmdline_append(tmpbuf);
+		}
+	}
+#endif
 
 	if (g_boot_mode == META_BOOT || g_boot_mode == ADVMETA_BOOT ||
 	    g_boot_mode == ATE_FACTORY_BOOT || g_boot_mode == FACTORY_BOOT) {
@@ -1391,6 +1519,27 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 			assert(0);
 			break;
 		}
+#ifdef TARGET_X665E_H6126
+		switch (g_boot_arg->printk_ctrl) {
+		case 1:
+			cmdline_append("mtk_printk_ctrl.disable_uart=1");
+			break;
+		case 0:
+			cmdline_append("mtk_printk_ctrl.disable_uart=0");
+			break;
+		case 2:
+			cmdline_append("mtk_printk_ctrl.disable_uart=2");
+			cmdline_append("transsion_debug=1");
+			snprintf(tmpbuf, TMPBUF_SIZE,
+				 " earlycon=uart8250,mmio32,0x%x,",
+				 g_boot_arg->log_port);
+			cmdline_append(tmpbuf);
+			break;
+		default:
+			cmdline_append("mtk_printk_ctrl.disable_uart=1");
+			break;
+		}
+#endif
 	}
 	/*Append pre-loader boot reason to kernel command line*/
 #ifdef MTK_KERNEL_POWER_OFF_CHARGING
@@ -1406,6 +1555,20 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 	/* Append androidboot.serialno=xxxxyyyyzzzz in cmdline */
 	snprintf(tmpbuf, TMPBUF_SIZE, "%s%s", "androidboot.serialno=", sn_buf);
 	cmdline_append(tmpbuf);
+
+#ifdef TARGET_X665E_H6126
+	snprintf(tmpbuf, TMPBUF_SIZE, "tkv=%u",
+		 (unsigned int)g_boot_arg->tkv_base);
+	cmdline_append(tmpbuf);
+
+	{
+		unsigned int aging_mode = x665e_tran_aging_mode();
+
+		snprintf(tmpbuf, TMPBUF_SIZE, "tran_aging_mode=%u", aging_mode);
+		cmdline_append(tmpbuf);
+		dprintf(INFO, "tran_aging_mode=%u\n", aging_mode);
+	}
+#endif
 
 	get_reboot_reason(boot_reason);
 
@@ -1771,11 +1934,13 @@ int boot_linux_from_storage(void)
 	 */
 	bootargs_init((void *)tags_target_addr);
 
+#ifndef TARGET_X665E_H6126
 	/* Realme C21 / RMX3201: the stock LK exported the project name via
 	 * androidboot.prjname.  Keep the same value for OPPO components that
 	 * still parse the command line instead of the oplus_project node.
 	 */
 	cmdline_append("androidboot.prjname=20701");
+#endif
 
 	custom_port_in_kernel(g_boot_mode, cmdline_get());
 
@@ -1970,6 +2135,52 @@ static inline int read_product_usbid(char *serialno)
 
 /******************************************************************************
 ******************************************************************************/
+#ifdef TARGET_X665E_H6126
+static void set_serial_num(void)
+{
+	unsigned int len;
+	unsigned int i;
+	char *id_tmp = get_env("MTK_DEVICE_ID");
+	u8 proinfo_sn[0x13];
+
+	if (!id_tmp) {
+		pal_log_info("Set serial # to default value.\n");
+		len = strlen(DEFAULT_SERIAL_NUM);
+		len = (len < SN_BUF_LEN) ? len : SN_BUF_LEN;
+		memcpy(sn_buf, DEFAULT_SERIAL_NUM, len);
+		sn_buf[len] = '\0';
+	} else {
+		pal_log_info("Set serial # from para.\n");
+		len = strlen(id_tmp);
+		len = (len < SN_BUF_LEN) ? len : SN_BUF_LEN;
+		memcpy(sn_buf, id_tmp, len);
+		sn_buf[len] = '\0';
+	}
+
+	if (partition_exists("proinfo") == PART_OK &&
+	    partition_read("proinfo", (off_t)0, proinfo_sn, sizeof(proinfo_sn)) ==
+		    (ssize_t)sizeof(proinfo_sn))
+		memcpy(sn_buf, proinfo_sn, sizeof(proinfo_sn));
+
+	for (i = 0; i < SN_BUF_LEN; i++) {
+		if (!isalnum((unsigned char)sn_buf[i]))
+			break;
+	}
+
+	if (i == 0) {
+		len = strlen(DEFAULT_SERIAL_NUM);
+		len = (len < SN_BUF_LEN) ? len : SN_BUF_LEN;
+		memcpy(sn_buf, DEFAULT_SERIAL_NUM, len);
+		i = len;
+	}
+	sn_buf[i] = '\0';
+
+	surf_udc_device.serialno = sn_buf;
+#ifdef SAMSUNG_ODIN_SUPPORT
+	odin_udc_device.serialno = sn_buf;
+#endif
+}
+#else
 static void set_serial_num(void)
 {
 	unsigned int len;
@@ -2023,6 +2234,7 @@ set_serialno:
 	odin_udc_device.serialno = sn_buf;
 #endif
 }
+#endif
 
 void mt_boot_init(const struct app_descriptor *app)
 {
@@ -2058,6 +2270,7 @@ void mt_boot_init(const struct app_descriptor *app)
 	/* Will not return */
 	boot_linux_from_storage();
 
+#ifndef TARGET_X665E_H6126
 	/*
 	 * C21 / RMX3201: only enter fastboot when it was explicitly selected.
 	 * If the kernel could not be started, reboot so the boot menu comes
@@ -2069,6 +2282,7 @@ void mt_boot_init(const struct app_descriptor *app)
 		mdelay(1000);
 		mtk_arch_reset(1);
 	}
+#endif
 
 fastboot:
 	target_fastboot_init();

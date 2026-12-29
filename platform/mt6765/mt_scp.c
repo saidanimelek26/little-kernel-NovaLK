@@ -72,6 +72,7 @@
 #define SCP_EFUSE_DIS_INDEX           88
 #define SCP_ROM_SIZE                  88
 
+#ifndef TARGET_X665E_H6126
 /*
  * OPPO sensor-data shared memory, as reserved by the stock LK's
  * oppo_reserve_smem_for_scp().  The SCP firmware gets the physical
@@ -87,6 +88,7 @@
 #define OPPO_SCP_SENSOR_MAGIC         0x37847857
 #define OPPO_SCP_PROJECT_ID           0x50DD	/* RMX3201 / 20701 */
 #define OPPO_SCP_PCB_VERSION          0
+#endif
 
 
 extern void dsb(void);
@@ -122,7 +124,9 @@ extern BOOT_ARGUMENT *g_boot_arg;
 #endif
 static int load_scp_status = 0;
 static void *dram_addr;
+#ifndef TARGET_X665E_H6126
 static void *sensor_data_addr;
+#endif
 static char *scp_part_name[] = {"scp1", "scp2"};
 
 static int load_scp_image(char *part_name, char *img_name, void *addr)
@@ -192,6 +196,7 @@ static char *scp_partition_name(void)
 	return scp_part_name[0];
 }
 
+#ifndef TARGET_X665E_H6126
 /*
  * ---------------------------------------------------------------------------
  * OPPO SCP sensor descriptor
@@ -586,6 +591,7 @@ static void *oppo_reserve_smem_for_scp(void *scp_dram_addr)
 
 	return (void *)addr;
 }
+#endif
 
 int load_scp(void)
 {
@@ -614,11 +620,13 @@ int load_scp(void)
 		goto error;
 	}
 
+#ifndef TARGET_X665E_H6126
 	/*
 	 * OPPO: reserve the sensor-data area inside the SCP DRAM block and
 	 * remember its address for scp_region_info->sensor_data_addr.
 	 */
 	sensor_data_addr = oppo_reserve_smem_for_scp(dram_addr);
+#endif
 
 #ifdef MTK_AB_OTA_UPDATER
 	p_AB_suffix = get_suffix();
@@ -1019,6 +1027,7 @@ static int verify_load_scp_image(char *part_name, void *addr)
 	scp_region_info->Il1c_con = (uint32_t)L1C_SEL(L1C_IL1C)->L1C_CON;
 	scp_region_info->Dl1c_con = (uint32_t)L1C_SEL(L1C_DL1C)->L1C_CON;
 
+#ifndef TARGET_X665E_H6126
 	/*
 	 * OPPO fields consumed by the stock SCP firmware.  They have to be
 	 * written on every boot; otherwise the SCP reads whatever the SCP
@@ -1034,6 +1043,7 @@ static int verify_load_scp_image(char *part_name, void *addr)
 	dprintf(INFO, "[oppo_info] nProject %d nPCBVersion %d sensor_data_addr %d\n",
 	        scp_region_info->nProject, scp_region_info->nPCBVersion,
 	        scp_region_info->sensor_data_addr);
+#endif
 
 	dprintf(INFO, "scp_region_info->ap_loader_start 0x%x\n", scp_region_info->ap_loader_start);
 	dprintf(INFO, "scp_region_info->ap_loader_size 0x%x\n", scp_region_info->ap_loader_size);
