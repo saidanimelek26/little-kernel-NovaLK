@@ -121,12 +121,3 @@ Check a finished image any time with:
 ```bash
 python3 scripts/cert_wrap.py --check build-fleur/lk-wrap.img
 ```
-
-## Supported Hardware
-
-| Category | Supported Configuration |
-|:---|:---|
-| **Device** | Redmi NOTE11S |
-| **SoC / PMIC** | MediaTek MT6765 / MT6357 |
-| **LCM** | `hx83102d_hdp_dsi_vdo_truly_truly_zal3251` (720x1600) |
-| **Touchscreen** | Himax HX83102D (SPI2) |
