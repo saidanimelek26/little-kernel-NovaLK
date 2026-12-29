@@ -73,7 +73,7 @@ python3 scripts/cert_wrap.py --check build-fleur/lk-wrap.img
 
 | Category | Supported Configuration |
 |:---|:---|
-| **Device** | Realme C21 (RMX3201 / `rmx2180`) |
+| **Device** | Redmi NOTE11S |
 | **SoC / PMIC** | MediaTek MT6765 / MT6357 |
 | **LCM** | `hx83102d_hdp_dsi_vdo_truly_truly_zal3251` (720x1600) |
 | **Touchscreen** | Himax HX83102D (SPI2) |
