@@ -95,3 +95,38 @@ SAMSUNG_ODIN_MODEL := FLEUR
 ```
 
 Set `SAMSUNG_ODIN_SUPPORT := no` to compile out the ODIN protocol, AT engine, and Download Mode UI code.
+
+## Cert2 Wrap Packaging (fleur)
+
+`make fleur` builds the normal LK image (`build-fleur/lk-dtb.img`) and then
+wraps it into the official stock container automatically:
+
+```text
+build-fleur/lk-wrap.img    (also copied to build-fleur/lk-sign.img)
+```
+
+The donor is the official stock image in `certs/stock_lk_a.img`
+(SHA-256 `c62f6b776e9b006e4f999df87b1a3f5f233dd18fc2aa64ca06db21d972b2150a`).
+Its `cert1`/`cert2` certificates and container layout are kept, the built
+`lk` and `lk_main_dtb` payloads replace the stock payloads, and every changed
+partition gets a wrapped cert2 (`--mode wrap`, the layout the fleur Preloader
+accepts). The script refuses to build if the stock cert2 digests do not match
+the stock image, and it re-verifies the finished image before writing it.
+
+Settings live in `project/fleur.mk`: `CERT_WRAP`, `CERT_WRAP_STOCK`,
+`CERT_WRAP_MODE`. Set `CERT_WRAP := no` to go back to the old SignTool path.
+
+Check a finished image any time with:
+
+```bash
+python3 scripts/cert_wrap.py --check build-fleur/lk-wrap.img
+```
+
+## Supported Hardware
+
+| Category | Supported Configuration |
+|:---|:---|
+| **Device** | Redmi NOTE11S |
+| **SoC / PMIC** | MediaTek MT6765 / MT6357 |
+| **LCM** | `hx83102d_hdp_dsi_vdo_truly_truly_zal3251` (720x1600) |
+| **Touchscreen** | Himax HX83102D (SPI2) |
