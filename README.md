@@ -1,18 +1,71 @@
-## What is NovaLK V3?
+# NovaLK V3 for Redmi Note 11S
 
-**NovaLK V3** is a custom MediaTek **Little Kernel (LK)** bootloader environment built around an anti-aliased 32-bit true-color graphics compositor, unified touch/haptics input stack, persistent flash settings, Samsung ODIN Download Mode with AT command support, and a smartphone-style **NovaOS 3.0** launcher running directly in bootloader space.
+**NovaLK V3** is a custom MediaTek **Little Kernel (LK)** bootloader environment for the **Redmi Note 11S 4G (fleur, MT6781)**. It provides an anti-aliased 32-bit true-color graphics compositor, unified touch and haptics input, persistent flash settings, a smartphone-style **NovaOS 3.0** launcher, Samsung ODIN Download Mode, and an AT command engine.
 
-### Key Highlights
+## Supported Hardware
 
-- **High-Speed Dirty-Region Graphics Engine (`nova_gfx`)**: Temporary offscreen shadow compositing with scanline-level cache flushing (`video_flush_region`) on DSI video-mode panels for tear-free, low-latency UI updates and smooth slide transitions.
-- **Realistic Smartphone Launcher UI (`NovaOS 3.0`)**: Multi-stop procedural aurora wallpapers, frosted-glass panels and floating dock, live RTC/telemetry hero widget, quick brightness and theme bar, and vibrant true-color gradient squircle app icons.
-- **Unified Input & Non-Blocking Haptics (`nova_input`)**: Debounced touch tap/release and directional swipe detection across all screens, hardware key fallback (`VOL+`/`VOL-`/`POWER`), and non-blocking MT6357 PMIC vibration feedback.
-- **Persistent Settings & Boot Security (`lock_store`, `lock_ui`)**: Dual-slot CRC32-protected storage in flash supporting SHA-256 PIN/Pattern boot lock alongside persistent theme, backlight brightness, haptics, auto-boot timer, diagnostics toggle, and game high scores.
-- **Built-in NovaOS Suite**:
-  - **System & Diagnostics**: System Info, GPT Storage Explorer with live Partition Header Hex Dump, Preloader/LK RAM Boot Log Viewer, Hardware Diagnostics (Touch Canvas, Display RGB/Pattern Test, Live Keys & Haptics), Settings, and 4-stage CONSYS Wi-Fi bring-up console.
-  - **Utilities & Games**: Hardware RTC Analog/Digital Clock & Stopwatch with laps, Calculator, Paint Studio (8 colors, eraser, 3 brush sizes), **Pac-Man**, **Snake** (with wall-wrap mode), and **2048**.
-- **Upgraded Fastboot Interface & OEM Commands**: Live USB connection telemetry, real-time Fastboot Command Activity Console, touch reboot/power actions, and custom OEM commands (`fastboot oem novalk-info`, `fastboot oem battery`, `fastboot oem backlight <10-100>`, `fastboot oem reboot-menu`, `fastboot oem download`).
-- **Samsung ODIN Download Mode & AT Engine**: Portable USB CDC-ACM (`0x04e8:0x685d`) ODIN v2.0 protocol implementation supporting `ODIN`/`LOKE` handshake, `DVIF` device info, dynamic GPT-to-PIT synthesis, raw and multi-sequence Android sparse image flashing, live NovaLK Download Mode UI (telemetry, progress bar, activity console, and busy-locked touch controls), and interactive AT commands over the same COM interface.
+| Component | Configuration |
+|:---|:---|
+| **Device** | Redmi Note 11S 4G (`fleur`) |
+| **SoC** | MediaTek Helio G96 (MT6781) |
+| **PMIC** | MT6358 (main), MT6360 (sub-PMIC) |
+| **Charger** | TI BQ2589X |
+| **Storage** | UFS / eMMC combo |
+| **Display** | 1080x2400 AMOLED, DSI video mode |
+| **LCM** | `dsi_panel_k7s_38_0c_0a_video`, `dsi_panel_k7s_38_0c_0b_video` |
+| **Touchscreen** | FocalTech FT3518 (SPI) |
+| **Modem** | MT6781 MD1 image loading, CCCI shared memory/MPU, modem power control |
+| **Security** | AVB 2.0, cert2 wrap packaging |
+
+## Platform Features
+
+- **Display and Graphics**: Dirty-region shadow compositing with scanline cache flushing (`video_flush_region`) for tear-free DSI video-mode updates, smooth transitions, and 1080x2400 output.
+- **NovaOS 3.0 Launcher**: Procedural aurora wallpapers, frosted-glass panels, floating dock, live RTC and telemetry widget, brightness and theme controls, and gradient app icons.
+- **Input and Haptics**: Debounced touch tap/release and directional swipe detection, hardware key fallback (`VOL+`, `VOL-`, `POWER`), and non-blocking PMIC vibrator feedback.
+- **Persistent Settings**: Dual-slot CRC32-protected flash storage for SHA-256 PIN/Pattern boot lock, theme, backlight brightness, haptics, auto-boot timer, diagnostics toggle, and game scores.
+- **Diagnostics and Applications**: System information, GPT storage explorer with partition header hex dump, Preloader/LK RAM log viewer, touch canvas, display RGB/pattern tests, live key and haptics tests, RTC clock and stopwatch, calculator, paint studio, Pac-Man, Snake, and 2048.
+- **Fastboot Interface**: USB telemetry, command activity console, touch reboot/power actions, and OEM commands:
+  - `fastboot oem novalk-info`
+  - `fastboot oem battery`
+  - `fastboot oem backlight <10-100>`
+  - `fastboot oem reboot-menu`
+  - `fastboot oem download`
+- **Modem and Charging**: MD1 firmware loading with CCCI shared-memory layout, EMI MPU configuration, modem power-on/off control, and battery percentage sourced from the RTC spare fuel-gauge SOC register.
+- **Samsung ODIN Download Mode**: USB CDC-ACM (`0x04e8:0x685d`) implementation supporting `ODIN`/`LOKE` handshake, `DVIF` device info, GPT-to-PIT synthesis, raw and sparse image flashing, Download Mode UI, and AT commands over the same interface.
+
+## Building
+
+Build with the ARM EABI 4.9 toolchain and Python 2:
+
+```bash
+export TOOLCHAIN_PREFIX=/opt/toolchains/arm-linux-androideabi-4.9/bin/arm-linux-androideabi-
+export python=python2
+make fleur
+```
+
+Build outputs:
+
+- `build-fleur/lk-wrap.img` - flashable cert2-wrapped LK image for the `lk` partition.
+- `build-fleur/lk-sign.img` - copy of the wrapped image.
+- `build-fleur/lk-dtb.img` - intermediate LK plus main DTB image used by the wrap step.
+
+## Cert2 Wrap Packaging (fleur)
+
+`make fleur` builds the LK image and wraps it into the stock container layout automatically:
+
+```text
+build-fleur/lk-wrap.img    (also copied to build-fleur/lk-sign.img)
+```
+
+The donor is the official stock Redmi Note 11S image in `certs/stock_lk_a.img` (SHA-256 `c62f6b776e9b006e4f999df87b1a3f5f233dd18fc2aa64ca06db21d972b2150a`). Its `cert1` and `cert2` certificates and container layout are kept, the built `lk` and `lk_main_dtb` payloads replace the stock payloads, and every changed partition gets a wrapped cert2 (`--mode wrap`, the layout accepted by the Redmi Note 11S Preloader). The script rejects builds if the stock cert2 digests do not match the donor image and re-verifies the finished image before writing it.
+
+Packaging settings are defined in `project/fleur.mk`: `CERT_WRAP`, `CERT_WRAP_STOCK`, and `CERT_WRAP_MODE`. Set `CERT_WRAP := no` to disable wrapping.
+
+Verify a finished image with:
+
+```bash
+python3 scripts/cert_wrap.py --check build-fleur/lk-wrap.img
+```
 
 ## ODIN Download Mode
 
@@ -34,46 +87,11 @@
 
 ### Build Configuration
 
-Enable or disable ODIN Download Mode per project in `project/<name>.mk`:
+Enable or disable ODIN Download Mode in `project/<name>.mk`:
 
 ```makefile
 SAMSUNG_ODIN_SUPPORT := yes
-SAMSUNG_ODIN_MODEL := RMX3201
+SAMSUNG_ODIN_MODEL := FLEUR
 ```
 
-Set `SAMSUNG_ODIN_SUPPORT := no` to compile out all ODIN protocol, AT engine, and Download Mode UI code.
-
-## Cert2 Wrap Packaging (fleur)
-
-`make fleur` builds the normal LK image (`build-fleur/lk-dtb.img`) and then
-wraps it into the official stock container automatically:
-
-```text
-build-fleur/lk-wrap.img    (also copied to build-fleur/lk-sign.img)
-```
-
-The donor is the official stock image in `certs/stock_lk_a.img`
-(SHA-256 `c62f6b776e9b006e4f999df87b1a3f5f233dd18fc2aa64ca06db21d972b2150a`).
-Its `cert1`/`cert2` certificates and container layout are kept, the built
-`lk` and `lk_main_dtb` payloads replace the stock payloads, and every changed
-partition gets a wrapped cert2 (`--mode wrap`, the layout the fleur Preloader
-accepts). The script refuses to build if the stock cert2 digests do not match
-the stock image, and it re-verifies the finished image before writing it.
-
-Settings live in `project/fleur.mk`: `CERT_WRAP`, `CERT_WRAP_STOCK`,
-`CERT_WRAP_MODE`. Set `CERT_WRAP := no` to go back to the old SignTool path.
-
-Check a finished image any time with:
-
-```bash
-python3 scripts/cert_wrap.py --check build-fleur/lk-wrap.img
-```
-
-## Supported Hardware
-
-| Category | Supported Configuration |
-|:---|:---|
-| **Device** | Realme C21 (RMX3201 / `rmx2180`) |
-| **SoC / PMIC** | MediaTek MT6765 / MT6357 |
-| **LCM** | `hx83102d_hdp_dsi_vdo_truly_truly_zal3251` (720x1600) |
-| **Touchscreen** | Himax HX83102D (SPI2) |
+Set `SAMSUNG_ODIN_SUPPORT := no` to compile out the ODIN protocol, AT engine, and Download Mode UI code.
