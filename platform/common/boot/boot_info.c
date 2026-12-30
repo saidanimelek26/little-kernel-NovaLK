@@ -957,6 +957,30 @@ static int initbootimg_decap(void *initbootimg_addr, uint32_t initbootimg_sz)
 	return 0;
 }
 
+struct boot_info_keep {
+	uint32_t type;
+	uint32_t kernel_with_mkimg_hdr;
+	uint32_t recovery_img_loaded;
+	uint32_t recovery_dtbo_loaded;
+	uint32_t dtbo_load_addr;
+	uint32_t dtbo_img_size;
+	uint32_t verified;
+	uint32_t vfy_skipped;
+};
+
+static void reset_boot_info_keep_state(const struct boot_info_keep *keep)
+{
+	memset(&g_boot_info, 0, sizeof(g_boot_info));
+	g_boot_info.type = keep->type;
+	g_boot_info.kernel_with_mkimg_hdr = keep->kernel_with_mkimg_hdr;
+	g_boot_info.recovery_img_loaded = keep->recovery_img_loaded;
+	g_boot_info.recovery_dtbo_loaded = keep->recovery_dtbo_loaded;
+	g_boot_info.dtbo_load_addr = keep->dtbo_load_addr;
+	g_boot_info.dtbo_img_size = keep->dtbo_img_size;
+	g_boot_info.verified = keep->verified;
+	g_boot_info.vfy_skipped = keep->vfy_skipped;
+}
+
 static int bootimg_decap(void *bootimg_addr, uint32_t bootimg_sz)
 {
 	const struct bootimg_hdr *pbootimg = (const struct bootimg_hdr *)bootimg_addr;
@@ -966,9 +990,16 @@ static int bootimg_decap(void *bootimg_addr, uint32_t bootimg_sz)
 	uint32_t vendorboot_sz;
 	void *initboot_ptr;
 	uint32_t initboot_sz;
-	uint32_t saved_type = g_boot_info.type;
-	uint32_t saved_mkimg = g_boot_info.kernel_with_mkimg_hdr;
-	uint32_t saved_rec_loaded = g_boot_info.recovery_img_loaded;
+	struct boot_info_keep keep = {
+		.type = g_boot_info.type,
+		.kernel_with_mkimg_hdr = g_boot_info.kernel_with_mkimg_hdr,
+		.recovery_img_loaded = g_boot_info.recovery_img_loaded,
+		.recovery_dtbo_loaded = g_boot_info.recovery_dtbo_loaded,
+		.dtbo_load_addr = g_boot_info.dtbo_load_addr,
+		.dtbo_img_size = g_boot_info.dtbo_img_size,
+		.verified = g_boot_info.verified,
+		.vfy_skipped = g_boot_info.vfy_skipped,
+	};
 	uint32_t hdr_ver;
 	uint32_t off;
 	uint32_t sec_sz;
@@ -988,10 +1019,7 @@ static int bootimg_decap(void *bootimg_addr, uint32_t bootimg_sz)
 	}
 
 	hdr_ver = pbootimg->header_version;
-	memset(&g_boot_info, 0, sizeof(g_boot_info));
-	g_boot_info.type = saved_type;
-	g_boot_info.kernel_with_mkimg_hdr = saved_mkimg;
-	g_boot_info.recovery_img_loaded = saved_rec_loaded;
+	reset_boot_info_keep_state(&keep);
 	g_boot_info.bootimg_hdr_version = hdr_ver;
 	g_boot_info.bootimg_load_addr = (uint32_t)(uintptr_t)bootimg_addr;
 	g_boot_info.bootimg_buf_sz = bootimg_sz;
@@ -1058,7 +1086,8 @@ static int bootimg_decap(void *bootimg_addr, uint32_t bootimg_sz)
 			goto fail;
 		}
 
-		platform_parse_bootopt_len(v3->cmdline, sizeof(v3->cmdline));
+		if (v3->cmdline[0] != '\0')
+			platform_parse_bootopt_len(v3->cmdline, sizeof(v3->cmdline));
 		append_bounded_cmdline(v3->cmdline, sizeof(v3->cmdline));
 
 		if (hdr_ver == BOOT_HEADER_VERSION_FOUR) {
@@ -1175,7 +1204,8 @@ static int bootimg_decap(void *bootimg_addr, uint32_t bootimg_sz)
 		g_boot_info.bootimg_sz = off;
 
 		platform_parse_bootopt_len(pbootimg->cmdline, BOOTIMG_ARGS_SZ);
-		platform_parse_bootopt_len(pbootimg->extra_cmdline, BOOT_EXTRA_ARGS_SIZE);
+		if (pbootimg->extra_cmdline[0] != '\0')
+			platform_parse_bootopt_len(pbootimg->extra_cmdline, BOOT_EXTRA_ARGS_SIZE);
 		append_bounded_cmdline(pbootimg->cmdline, BOOTIMG_ARGS_SZ);
 		append_bounded_cmdline(pbootimg->extra_cmdline, BOOT_EXTRA_ARGS_SIZE);
 		break;
@@ -1200,10 +1230,7 @@ static int bootimg_decap(void *bootimg_addr, uint32_t bootimg_sz)
 	return 0;
 
 fail:
-	memset(&g_boot_info, 0, sizeof(g_boot_info));
-	g_boot_info.type = saved_type;
-	g_boot_info.kernel_with_mkimg_hdr = saved_mkimg;
-	g_boot_info.recovery_img_loaded = saved_rec_loaded;
+	reset_boot_info_keep_state(&keep);
 	return ret;
 }
 
