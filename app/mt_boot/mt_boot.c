@@ -1770,7 +1770,8 @@ int boot_linux_from_storage(void)
 	else
 #endif /* MTK_RECOVERY_RAMDISK_SPLIT */
 {
-	relocate_ramdisk(&ramdisk_target_addr, &ramdisk_real_sz);
+	if (relocate_ramdisk(&ramdisk_target_addr, &ramdisk_real_sz) != 0)
+		panic("relocate ramdisk fail!\n");
 }
 	/*
 	 * merge dtb's bootargs with customized cmdline

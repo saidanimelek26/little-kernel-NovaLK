@@ -40,6 +40,7 @@
 #include <pal_typedefs.h>
 
 void platform_parse_bootopt(uint8_t *bootopt_str);
+void platform_parse_bootopt_len(const uint8_t *bootopt_str, uint32_t max_len);
 
 #endif /* __BOOT_OPT_H__ */
 

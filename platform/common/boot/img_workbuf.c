@@ -48,33 +48,48 @@
 
 struct img_buf {
 	const char *name[3];
+	const char *mblock_name;
 	void *work_buf;
-	uint32_t work_buf_len;
-	void *(*alloc_work_buf)(uint32_t buf_len, const char *name);
-	void (*free_work_buf)(void *buf, uint32_t len);
+	uint32_t img_len;
+	uint32_t alloc_len;
+	void *(*alloc_work_buf)(uint32_t buf_len, const char *name, uint32_t *out_alloc_len);
+	void (*free_work_buf)(void *buf, uint32_t alloc_len);
 };
 
-static void *bootimg_work_buf_alloc(uint32_t buf_len, const char *name);
-static void bootimg_work_buf_free(void *buf, uint32_t len);
-static void *vendorboot_work_buf_alloc(uint32_t buf_len, const char *name);
-static void vendorboot_work_buf_free(void *buf, uint32_t len);
+static void *bootimg_work_buf_alloc(uint32_t buf_len, const char *name, uint32_t *out_alloc_len);
+static void bootimg_work_buf_free(void *buf, uint32_t alloc_len);
+static void *mblock_work_buf_alloc(uint32_t buf_len, const char *name, uint32_t *out_alloc_len);
+static void mblock_work_buf_free(void *buf, uint32_t alloc_len);
 
 #undef MAX_IMG_NAME_LEN
 #define MAX_IMG_NAME_LEN 12
 static struct img_buf bootimgs[] = {
 {
  .name={"boot", "recovery", NULL},
+ .mblock_name=NULL,
  .work_buf=0,
- .work_buf_len=0,
+ .img_len=0,
+ .alloc_len=0,
  .alloc_work_buf=bootimg_work_buf_alloc,
  .free_work_buf=bootimg_work_buf_free,
 },
 {
  .name={"vendor_boot", NULL, NULL},
+ .mblock_name="vendorboot_work_buf",
  .work_buf=0,
- .work_buf_len=0,
- .alloc_work_buf=vendorboot_work_buf_alloc,
- .free_work_buf=vendorboot_work_buf_free,
+ .img_len=0,
+ .alloc_len=0,
+ .alloc_work_buf=mblock_work_buf_alloc,
+ .free_work_buf=mblock_work_buf_free,
+},
+{
+ .name={"init_boot", NULL, NULL},
+ .mblock_name="initboot_work_buf",
+ .work_buf=0,
+ .img_len=0,
+ .alloc_len=0,
+ .alloc_work_buf=mblock_work_buf_alloc,
+ .free_work_buf=mblock_work_buf_free,
 }
 };
 
@@ -83,6 +98,10 @@ static struct img_buf *find_img_buf(const char* name)
 	uint32_t i;
 	struct img_buf *found = NULL;
 	const char **nameptr = NULL;
+
+	if (!name)
+		return NULL;
+
 	for(i = 0 ; i < countof(bootimgs) ; i++) {
 	    nameptr = bootimgs[i].name;
         while(*nameptr) {
@@ -97,47 +116,54 @@ end:
 	return found;
 }
 
-static void *bootimg_work_buf_alloc(uint32_t buf_len, const char *name)
+static void *bootimg_work_buf_alloc(uint32_t buf_len, const char *name, uint32_t *out_alloc_len)
 {
-	/* reuse scratch buffer */
 	if (buf_len > LK_DL_MAX_SIZE)
 		return NULL;
-	else
-		return target_get_scratch_address();
+	if (out_alloc_len)
+		*out_alloc_len = buf_len;
+	return target_get_scratch_address();
 }
 
-static void bootimg_work_buf_free(void *buf, uint32_t len)
+static void bootimg_work_buf_free(void *buf, uint32_t alloc_len)
 {
-	/* do nothing */
+	/* scratch buffer is reused across stages */
 }
 
-static void *vendorboot_work_buf_alloc(uint32_t buf_len, const char *name)
+static void *mblock_work_buf_alloc(uint32_t buf_len, const char *name, uint32_t *out_alloc_len)
 {
-	u64 mblock_vendorboot_work_buf;
-	void *work_buf;
-	uintptr_t mblock_vendorboot_work_buf_intptr;
+	u64 mblock_addr;
+	uint32_t aligned_len;
 
-	mblock_vendorboot_work_buf = mblock_reserve_ext(&g_boot_arg->mblock_info,
-		(uint64_t)buf_len, PAGE_SIZE, (uint64_t)VENDOR_BOOT_MBLOCK_LIMIT,
-		0, "vendorboot_work_buf");
-	if (!mblock_vendorboot_work_buf) {
-		dprintf(CRITICAL, "%s fail to mblock reserve\n", __func__);
-		work_buf = NULL;
-	} else {
-		mblock_vendorboot_work_buf_intptr = (uintptr_t)mblock_vendorboot_work_buf;
-		work_buf = (void *)mblock_vendorboot_work_buf_intptr;
+	if (buf_len == 0)
+		return NULL;
+
+	aligned_len = ROUNDUP(buf_len, PAGE_SIZE);
+	if (aligned_len < buf_len)
+		return NULL;
+
+	mblock_addr = mblock_reserve_ext(&g_boot_arg->mblock_info,
+		(uint64_t)aligned_len, PAGE_SIZE, (uint64_t)VENDOR_BOOT_MBLOCK_LIMIT,
+		0, (char *)name);
+	if (!mblock_addr) {
+		dprintf(CRITICAL, "%s fail to mblock reserve %s\n", __func__, name);
+		return NULL;
 	}
 
-	return work_buf;
+	if (out_alloc_len)
+		*out_alloc_len = aligned_len;
+
+	return (void *)(uintptr_t)mblock_addr;
 }
 
-static void vendorboot_work_buf_free(void *buf, uint32_t len)
+static void mblock_work_buf_free(void *buf, uint32_t alloc_len)
 {
 	int ret;
 
 	ret = mblock_create(&g_boot_arg->mblock_info,
 					&g_boot_arg->orig_dram_info,
-					(uint64_t)((uintptr_t)buf & 0xffffffff), (uint64_t)(len & 0xffffffff));
+					(uint64_t)((uintptr_t)buf & 0xffffffff),
+					(uint64_t)(alloc_len & 0xffffffff));
 	if (ret)
 		dprintf(CRITICAL, "%s fail to mblock create\n", __func__);
 }
@@ -146,6 +172,7 @@ void *bootimg_alloc_work_buf(const char *name, uint32_t img_len)
 {
 	struct img_buf *entry;
 	void *buf;
+	uint32_t alloc_len = 0;
 
 	entry = find_img_buf(name);
 	if (!entry) {
@@ -154,18 +181,23 @@ void *bootimg_alloc_work_buf(const char *name, uint32_t img_len)
 	}
 	if (entry->work_buf) {
 		pal_log_err("allocate again?:%s\n", name);
-		entry->free_work_buf(entry->work_buf, entry->work_buf_len);
+		entry->free_work_buf(entry->work_buf, entry->alloc_len);
+		entry->work_buf = NULL;
+		entry->img_len = 0;
+		entry->alloc_len = 0;
 	}
-	buf = entry->alloc_work_buf(img_len, name);
+	buf = entry->alloc_work_buf(img_len, entry->mblock_name ? entry->mblock_name : name, &alloc_len);
 	if (buf == NULL)
 		goto error;
 	entry->work_buf = buf;
-	entry->work_buf_len = img_len;
+	entry->img_len = img_len;
+	entry->alloc_len = alloc_len;
 
 	return buf;
 error:
 	entry->work_buf = NULL;
-	entry->work_buf_len = 0;
+	entry->img_len = 0;
+	entry->alloc_len = 0;
 	pal_log_err("%s allocate fail, request buf_len:0x%x\n", __func__, img_len);
 	return NULL;
 }
@@ -180,11 +212,12 @@ void bootimg_free_work_buf(const char *name)
 		return;
 	}
 	if (entry->work_buf)
-		entry->free_work_buf(entry->work_buf, entry->work_buf_len);
+		entry->free_work_buf(entry->work_buf, entry->alloc_len);
 	else
 		pal_log_err("%s img_buf has been freed?\n", name);
 	entry->work_buf = NULL;
-	entry->work_buf_len = 0;
+	entry->img_len = 0;
+	entry->alloc_len = 0;
 }
 
 void *get_img_work_buf(const char *name)
@@ -194,8 +227,17 @@ void *get_img_work_buf(const char *name)
 	entry = find_img_buf(name);
 	if (entry)
 		return entry->work_buf;
-	else
-		return NULL;
+	return NULL;
+}
+
+uint32_t get_img_work_buf_sz(const char *name)
+{
+	struct img_buf *entry;
+
+	entry = find_img_buf(name);
+	if (entry && entry->work_buf)
+		return entry->img_len;
+	return 0;
 }
 
 void free_bootimgs(void)

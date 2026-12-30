@@ -48,29 +48,31 @@
 int g_is_64bit_kernel = 0;
 
 /* search "bootopt" string */
-static int32_t get_bootopt_off(uint8_t *cmdline)
+static int32_t get_bootopt_off(const uint8_t *cmdline, uint32_t max_len)
 {
-	int32_t i = 0;
-	int32_t i_end = BOOTIMG_ARGS_SZ - 0x16;
+	uint32_t i;
+	uint32_t min_len = KERNEL_BIT_OFF + 2;
+	uint32_t bootopt_len = (uint32_t)strlen(BOOTOPT);
 
-	for (i = 0; i < i_end; i++) {
-		const char *boot_opt = (const char *)&cmdline[i];
-		if (0 == strncmp(boot_opt, BOOTOPT, strlen(BOOTOPT)))
+	if (!cmdline || max_len < min_len)
+		return -1;
+
+	for (i = 0; i <= max_len - min_len; i++) {
+		if (cmdline[i] == '\0')
 			break;
+		if (0 == strncmp((const char *)&cmdline[i], BOOTOPT, bootopt_len))
+			return (int32_t)i;
 	}
 
-	if (i == i_end)
-		i = -1;
-
-	return i;
+	return -1;
 }
 
-void platform_parse_bootopt(uint8_t *cmdline)
+void platform_parse_bootopt_len(const uint8_t *cmdline, uint32_t max_len)
 {
-	int32_t i = 0;
+	int32_t i;
 	const char *kernel_bit;
 
-	i = get_bootopt_off(cmdline);
+	i = get_bootopt_off(cmdline, max_len);
 	if (i == -1) {
 		pal_log_err("Warning! No bootopt info!\n");
 		return;
@@ -81,9 +83,10 @@ void platform_parse_bootopt(uint8_t *cmdline)
 		g_is_64bit_kernel = 1;
 	else if (0 == strncmp(kernel_bit, KERNEL_32_BIT, strlen(KERNEL_32_BIT)))
 		g_is_64bit_kernel = 0;
+}
 
-	/* no error handling when kernel bit string is not found */
-
-	return;
+void platform_parse_bootopt(uint8_t *cmdline)
+{
+	platform_parse_bootopt_len(cmdline, BOOTIMG_ARGS_SZ);
 }
 

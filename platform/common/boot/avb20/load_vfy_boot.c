@@ -79,8 +79,8 @@ unsigned long get_timer(unsigned long base);
 void *avb_heap;
 uint32_t avb_heap_sz;
 
-static const char *boot_partitions[] = {"boot", NULL, NULL};
-static const char *recovery_partitions[] = {"recovery", NULL};
+static const char *boot_partitions[] = {"boot", NULL, NULL, NULL};
+static const char *recovery_partitions[] = {"recovery", NULL, NULL};
 static uint32_t boot_partitions_sz = sizeof(boot_partitions) / sizeof(char *) - 1;
 static uint32_t recovery_partitions_sz = sizeof(recovery_partitions) / sizeof(char *) - 1;
 
@@ -100,25 +100,138 @@ static const char *avb_dt_attrs[] = {
 	NULL
 };
 
-static int32_t build_up_boot_partitions(const char **req_parts, uint32_t parts_sz)
+static int part_exists_for_slot(const char *base_name, const char *suffix)
+{
+	char full_name[32];
+
+	if (suffix && suffix[0] != '\0') {
+		int n = snprintf(full_name, sizeof(full_name), "%s%s", base_name, suffix);
+		if (n > 0 && n < (int)sizeof(full_name) &&
+		    partition_exists(full_name) == PART_OK)
+			return 1;
+	}
+	return partition_exists(base_name) == PART_OK ? 1 : 0;
+}
+
+static int probe_part_boot_hdr_version(const char *base_name, const char *suffix,
+				       uint32_t *out_ver)
+{
+	char full_name[32];
+	const char *part_name = base_name;
+	struct bootimg_hdr hdr;
+	ssize_t len;
+
+	if (suffix && suffix[0] != '\0') {
+		int n = snprintf(full_name, sizeof(full_name), "%s%s", base_name, suffix);
+		if (n > 0 && n < (int)sizeof(full_name) &&
+		    partition_exists(full_name) == PART_OK)
+			part_name = full_name;
+	}
+
+	if (partition_exists(part_name) != PART_OK)
+		return -1;
+
+	memset(&hdr, 0, sizeof(hdr));
+	len = partition_read(part_name, (off_t)0, (uint8_t *)&hdr, sizeof(hdr));
+	if (len != (ssize_t)sizeof(hdr))
+		return -1;
+	if (!bootimg_hdr_valid((uint8_t *)&hdr))
+		return -1;
+
+	*out_ver = hdr.header_version;
+	return 0;
+}
+
+static int32_t add_req_part(const char **req_parts, uint32_t parts_sz, const char *name)
 {
 	uint32_t i;
-	int32_t ret = 0;
 
-	/* add vendor_boot in request partitions */
-	if (partition_exists("vendor_boot") == PART_OK) {
-		for (i = 0 ; i < parts_sz ; i++) {
-			if (req_parts[i] == NULL) {
-				req_parts[i] = "vendor_boot";
-				break;
-			}
-		}
-		if (i >= parts_sz) {
-			pal_log_err("Not enough space to add vendor_boot to request partitions\n");
-			ret = -ENOMEM;
+	for (i = 0; i < parts_sz; i++) {
+		if (req_parts[i] != NULL && strcmp(req_parts[i], name) == 0)
+			return 0;
+	}
+	for (i = 0; i < parts_sz; i++) {
+		if (req_parts[i] == NULL) {
+			req_parts[i] = name;
+			return 0;
 		}
 	}
-	return ret;
+	pal_log_err("Not enough space to add %s to request partitions\n", name);
+	return -ENOMEM;
+}
+
+static int32_t build_up_boot_partitions(const char **req_parts, uint32_t parts_sz,
+					const char *primary_part, const char *suffix)
+{
+	uint32_t i;
+	uint32_t hdr_ver = 0;
+	int probe_ok;
+	int32_t ret = 0;
+
+	if (parts_sz == 0)
+		return -EINVAL;
+
+	req_parts[0] = primary_part;
+	for (i = 1; i < parts_sz; i++)
+		req_parts[i] = NULL;
+
+	probe_ok = (probe_part_boot_hdr_version(primary_part, suffix, &hdr_ver) == 0);
+	if (!probe_ok || bootimg_has_separate_vendor_boot(hdr_ver)) {
+		if (part_exists_for_slot("vendor_boot", suffix)) {
+			ret = add_req_part(req_parts, parts_sz, "vendor_boot");
+			if (ret)
+				return ret;
+		}
+	}
+	if (probe_ok && bootimg_is_init_boot_candidate(hdr_ver)) {
+		if (part_exists_for_slot("init_boot", suffix)) {
+			ret = add_req_part(req_parts, parts_sz, "init_boot");
+			if (ret)
+				return ret;
+		}
+	}
+	return 0;
+}
+
+static int load_aux_partition_direct(const char *base_name, const char *suffix)
+{
+	char full_name[32];
+	const char *part_name = base_name;
+	uint64_t part_sz;
+	void *buf;
+	ssize_t read_len;
+
+	if (suffix && suffix[0] != '\0') {
+		int n = snprintf(full_name, sizeof(full_name), "%s%s", base_name, suffix);
+		if (n > 0 && n < (int)sizeof(full_name) &&
+		    partition_exists(full_name) == PART_OK)
+			part_name = full_name;
+	}
+
+	if (partition_exists(part_name) != PART_OK)
+		return -1;
+
+	part_sz = partition_get_size_by_name(part_name);
+	if (part_sz == 0 || part_sz == PART_NOT_EXIST || part_sz > 0xffffffffULL) {
+		pal_log_err("[avb] invalid %s size: 0x%llx\n",
+			    part_name, (unsigned long long)part_sz);
+		return -1;
+	}
+
+	buf = bootimg_alloc_work_buf(base_name, (uint32_t)part_sz);
+	if (!buf)
+		return -1;
+
+	read_len = partition_read(part_name, (off_t)0, (uint8_t *)buf, (size_t)part_sz);
+	if (read_len != (ssize_t)part_sz) {
+		pal_log_err("[avb] failed reading %s: %ld/%llu\n",
+			    part_name, (long)read_len, (unsigned long long)part_sz);
+		bootimg_free_work_buf(base_name);
+		return -1;
+	}
+	pal_log_info("[avb] loaded %s directly (0x%x bytes)\n",
+		     part_name, (uint32_t)part_sz);
+	return 0;
 }
 
 uint32_t __attribute__((weak)) collect_rot_info(AvbSlotVerifyData *slot_data)
@@ -132,12 +245,6 @@ static uint32_t preload_partitions(uint32_t bootimg_type)
 	uint32_t i;
 	/* please add load address to load_addrs[] for new partition */
 	uint32_t load_addrs[] = {0};
-	uint32_t load_addrs_sz = sizeof(load_addrs) / sizeof(uint32_t);
-
-	if (bootimg_type == BOOTIMG_TYPE_BOOT && load_addrs_sz != boot_partitions_sz)
-		return 0x1;
-	else if (bootimg_type == BOOTIMG_TYPE_RECOVERY && load_addrs_sz != recovery_partitions_sz)
-		return 0x2;
 
 	load_addrs[0] = (uint32_t)target_get_scratch_address();
 
@@ -147,6 +254,10 @@ static uint32_t preload_partitions(uint32_t bootimg_type)
 	case BOOTIMG_TYPE_RECOVERY:
 #ifndef RECOVERY_AS_BOOT
 		while (recovery_partitions[i] != NULL) {
+			if (i != 0) {
+				i++;
+				continue;
+			}
 			pal_log_err("preloading %s\n", recovery_partitions[i]);
 			ret = preload_partition(recovery_partitions[i], load_addrs[i]);
 			if (ret)
@@ -157,6 +268,10 @@ static uint32_t preload_partitions(uint32_t bootimg_type)
 #endif
 	case BOOTIMG_TYPE_BOOT:
 		while (boot_partitions[i] != NULL) {
+			if (i != 0) {
+				i++;
+				continue;
+			}
 			pal_log_err("preloading %s\n", boot_partitions[i]);
 			ret = preload_partition(boot_partitions[i], load_addrs[i]);
 			if (ret)
@@ -390,15 +505,15 @@ static uint32_t avb_cmdline_append_vbmeta_digest(AvbSlotVerifyData *slot_data)
 }
 
 static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
-				     AvbSlotVerifyData *slot_data)
+				     AvbSlotVerifyData *slot_data,
+				     uint32_t allow_unverified)
 {
 	uint32_t ret = 0;
 	uint32_t i = 0;
 	const char *suffix = NULL;
 	bool out_verification_enabled = true;
-#ifndef PRELOAD_PARTITION_SUPPORT
-	void *boot_load_addr = 0;
-#endif
+	void *primary_boot_addr = NULL;
+	uint32_t primary_boot_sz = 0;
 	char *part_name = get_bootimg_partition_name(bootimg_type);
 #ifdef MTK_AB_OTA_UPDATER
 	char vboot_cmdline_ab[TMPBUF_SIZE] = {0};
@@ -420,38 +535,72 @@ static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 	if (ret)
 		return AVB_IO_RESULT_ERROR_IO;
 
-#ifndef PRELOAD_PARTITION_SUPPORT
-	/* relocate boot image from slot data to its target buffer */
-	for (i = 0; i < slot_data->num_loaded_partitions; i++) {
-			boot_load_addr = bootimg_alloc_work_buf(slot_data->loaded_partitions[i].partition_name,
-				slot_data->loaded_partitions[i].data_size);
-			if (!boot_load_addr)
-				panic("fail to allocate boot img workbuf\n");
-			memcpy((void *)boot_load_addr,
-			       (void *)((uint8_t *)slot_data->loaded_partitions[i].data),
-			       slot_data->loaded_partitions[i].data_size);
-	}
-#endif
-	load_bootinfo_bootimg(boot_load_addr);
-	prepare_kernel_dtb();
-#ifdef SYSTEM_AS_ROOT
-	if (bootimg_type == BOOTIMG_TYPE_BOOT) {
-		cmdline_append(CMDLINE_ROOT_SYSTEM_COMMON);
-		/* root file system is already in avb slot data when
-		 * BOARD_BUILD_SYSTEM_ROOT_IMAGE is true, so we don't
-		 * have to handle it again here.
-		 */
-	} else
-		cmdline_append(CMDLINE_ROOT_RAM);
-#else
-	cmdline_append(CMDLINE_ROOT_RAM);
-#endif
 	suffix = get_suffix();
 	if (suffix == NULL) {
 		pal_log_err("[avb] Fail to get suffix\n");
 		ret = AVB_SLOT_VERIFY_RESULT_ERROR_INVALID_ARGUMENT;
 		goto end;
 	}
+
+#ifndef PRELOAD_PARTITION_SUPPORT
+	for (i = 0; i < slot_data->num_loaded_partitions; i++) {
+		const char *lp_name = slot_data->loaded_partitions[i].partition_name;
+		uint32_t lp_sz = (uint32_t)slot_data->loaded_partitions[i].data_size;
+		void *dst = bootimg_alloc_work_buf(lp_name, lp_sz);
+
+		if (!dst) {
+			pal_log_err("[avb] fail to allocate workbuf for %s (0x%x)\n",
+				    lp_name, lp_sz);
+			ret = AVB_IO_RESULT_ERROR_OOM;
+			goto end;
+		}
+		memcpy(dst, slot_data->loaded_partitions[i].data, lp_sz);
+		if (strcmp(lp_name, "boot") == 0 || strcmp(lp_name, "recovery") == 0) {
+			primary_boot_addr = dst;
+			primary_boot_sz = lp_sz;
+		}
+	}
+#else
+	primary_boot_addr = get_img_work_buf(part_name);
+	primary_boot_sz = get_img_work_buf_sz(part_name);
+#endif
+
+	if (allow_unverified && primary_boot_addr &&
+	    bootimg_hdr_valid((uint8_t *)primary_boot_addr)) {
+		uint32_t hdr_ver = ((struct bootimg_hdr *)primary_boot_addr)->header_version;
+
+		if (bootimg_has_separate_vendor_boot(hdr_ver) &&
+		    !get_img_work_buf("vendor_boot") &&
+		    part_exists_for_slot("vendor_boot", suffix)) {
+			if (load_aux_partition_direct("vendor_boot", suffix) < 0) {
+				ret = AVB_IO_RESULT_ERROR_IO;
+				goto end;
+			}
+		}
+		if (bootimg_is_init_boot_candidate(hdr_ver) &&
+		    !get_img_work_buf("init_boot") &&
+		    part_exists_for_slot("init_boot", suffix)) {
+			if (load_aux_partition_direct("init_boot", suffix) < 0) {
+				ret = AVB_IO_RESULT_ERROR_IO;
+				goto end;
+			}
+		}
+	}
+
+	if (load_bootinfo_bootimg_with_size(primary_boot_addr, primary_boot_sz) != 0) {
+		pal_log_err("[avb] load_bootinfo_bootimg failed\n");
+		ret = AVB_IO_RESULT_ERROR_IO;
+		goto end;
+	}
+	prepare_kernel_dtb();
+#ifdef SYSTEM_AS_ROOT
+	if (bootimg_type == BOOTIMG_TYPE_BOOT) {
+		cmdline_append(CMDLINE_ROOT_SYSTEM_COMMON);
+	} else
+		cmdline_append(CMDLINE_ROOT_RAM);
+#else
+	cmdline_append(CMDLINE_ROOT_RAM);
+#endif
 	if(!avb_user_verification_get(ops, suffix, &out_verification_enabled)) {
 		pal_log_err("[avb] Fail to get verification state\n");
 		out_verification_enabled = true;
@@ -480,7 +629,7 @@ static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 		goto end;
 	}
 #endif
-	set_bootimg_loaded((uint32_t)boot_load_addr);
+	set_bootimg_loaded((uint32_t)(uintptr_t)primary_boot_addr);
 
 end:
 	return ret;
@@ -540,7 +689,10 @@ int load_vfy_boot(uint32_t bootimg_type, uint32_t addr)
 	AvbHashtreeErrorMode hashtree_error_mode = AVB_HASHTREE_ERROR_MODE_RESTART_AND_INVALIDATE;
 
 	img_vfy_time = get_timer(0);
-	build_up_boot_partitions(boot_partitions, boot_partitions_sz);
+	build_up_boot_partitions(boot_partitions, boot_partitions_sz, "boot", get_suffix());
+#ifndef RECOVERY_AS_BOOT
+	build_up_boot_partitions(recovery_partitions, recovery_partitions_sz, "recovery", get_suffix());
+#endif
 
 	g_boot_state = BOOT_STATE_RED;
 
@@ -649,7 +801,9 @@ int load_vfy_boot(uint32_t bootimg_type, uint32_t addr)
 	}
 
 	if (avb_ret == AVB_SLOT_VERIFY_RESULT_OK) {
-		ret = boot_post_processing(&ops, bootimg_type, slot_data);
+		uint32_t allow_unverified =
+			(avb_flag & AVB_SLOT_VERIFY_FLAGS_ALLOW_VERIFICATION_ERROR) ? 1U : 0U;
+		ret = boot_post_processing(&ops, bootimg_type, slot_data, allow_unverified);
 		if (ret)
 			goto end;
 

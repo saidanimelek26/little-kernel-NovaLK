@@ -71,6 +71,8 @@
 #include <platform/env.h>
 #endif
 #include <boot_info.h>
+#include <img_workbuf.h>
+#include <part_interface.h>
 
 #include "aee/aee.h"
 #include <recovery.h>
@@ -84,8 +86,9 @@ extern struct fastboot_var *varlist;
 extern struct fastboot_cmd *cmdlist;
 extern int boot_linux_from_storage(void);
 extern const char *mt_disp_get_lcm_id(void);
-extern void boot_linux(void *kernel, unsigned *tags, char *cmdline,
-		       unsigned machtype, void *ramdisk, unsigned ramdisk_sz);
+extern void boot_linux(void *kernel, unsigned *tags, unsigned machtype,
+		       void *ramdisk, unsigned ramdisk_sz);
+extern int32_t prepare_kernel_dtb(void);
 extern unsigned int memory_size();
 extern void custom_port_in_kernel(BOOTMODE boot_mode, char *command);
 #ifdef MTK_OFF_MODE_CHARGE_SUPPORT
@@ -647,6 +650,45 @@ extern unsigned int g_kmem_off;
 extern unsigned int g_rmem_off;
 extern unsigned int g_bimg_sz;
 #define ROUND_TO_PAGE(x,y) (((x) + (y)) & (~(y)))
+
+static int load_fastboot_aux_part(const char *base_name, int required)
+{
+	char full_name[32];
+	const char *part_name = base_name;
+	const char *suffix = NULL;
+	uint64_t part_sz;
+	void *buf;
+	ssize_t read_len;
+
+#ifdef MTK_AB_OTA_UPDATER
+	suffix = get_suffix();
+#endif
+	if (suffix && suffix[0] != '\0') {
+		int n = snprintf(full_name, sizeof(full_name), "%s%s", base_name, suffix);
+		if (n > 0 && n < (int)sizeof(full_name) &&
+		    partition_exists(full_name) == PART_OK)
+			part_name = full_name;
+	}
+
+	if (partition_exists(part_name) != PART_OK)
+		return required ? -1 : 0;
+
+	part_sz = partition_get_size_by_name(part_name);
+	if (part_sz == 0 || part_sz == PART_NOT_EXIST || part_sz > 0xffffffffULL)
+		return -1;
+
+	buf = bootimg_alloc_work_buf(base_name, (uint32_t)part_sz);
+	if (!buf)
+		return -1;
+
+	read_len = partition_read(part_name, (off_t)0, (uint8_t *)buf, (size_t)part_sz);
+	if (read_len != (ssize_t)part_sz) {
+		bootimg_free_work_buf(base_name);
+		return -1;
+	}
+	return 1;
+}
+
 void cmd_boot(const char *arg, void *data, unsigned sz)
 {
 	unsigned kernel_actual;
@@ -655,125 +697,174 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 	char *ptr = ((char *) data);
 	unsigned page_sz = 0;
 	unsigned page_mask = 0;
-#define CMDLINE_TMP_CONCAT_SIZE 100     //only for string concat, 100 bytes is enough
+	uint32_t hdr_ver;
+	uint32_t kernel_addr = 0;
+	uint32_t ramdisk_addr = 0;
+	uint32_t ramdisk_sz = 0;
+	uint32_t tags_addr = 0;
+	int loaded_vboot = 0;
+	int loaded_iboot = 0;
+#define CMDLINE_TMP_CONCAT_SIZE 100
 	char cmdline_tmpbuf[CMDLINE_TMP_CONCAT_SIZE];
 
-	boot_hdr = (struct bootimg_hdr *)malloc(sizeof(struct bootimg_hdr));
+	if (!data || sz < BOOTIMG_HDR_SZ || !bootimg_hdr_valid((uint8_t *)data)) {
+		fastboot_fail("invalid bootimage");
+		return;
+	}
 
+	hdr_ver = ((struct bootimg_hdr *)data)->header_version;
+	if (hdr_ver > BOOT_HEADER_VERSION_FOUR) {
+		fastboot_fail("unsupported boot image header version");
+		return;
+	}
+
+	boot_hdr = (struct bootimg_hdr *)malloc(sizeof(struct bootimg_hdr));
 	if (!boot_hdr) {
 		dprintf(CRITICAL, "cmd_boot,boot_hdr = NULL\n");
 		return;
 	}
-
 	memcpy(boot_hdr, data, sizeof(struct bootimg_hdr));
-	load_bootinfo_bootimg(data);
 
-	dprintf(INFO,
-		"\n============================================================\n");
-	boot_hdr->magic[7] = '\0';
-	dprintf(INFO, "[%s] Android Boot IMG Hdr - Magic 	        : %s\n", MODULE_NAME,
-		boot_hdr->magic);
-	dprintf(INFO, "[%s] Android Boot IMG Hdr - Kernel Size 	: 0x%x\n", MODULE_NAME,
-		boot_hdr->kernel_sz);
-	dprintf(INFO, "[%s] Android Boot IMG Hdr - Kernel addr 	: 0x%x\n", MODULE_NAME,
-		boot_hdr->kernel_addr);
-	dprintf(INFO, "[%s] Android Boot IMG Hdr - Rootfs Size 	: 0x%x\n", MODULE_NAME,
-		boot_hdr->ramdisk_sz);
-	dprintf(INFO, "[%s] Android Boot IMG Hdr - Page Size    	: 0x%x\n", MODULE_NAME,
-		boot_hdr->page_sz);
-	dprintf(INFO, "============================================================\n");
-
-	/* ensure commandline is terminated */
-	boot_hdr->cmdline[BOOTIMG_ARGS_SZ - 1] = 0;
-
-	if (boot_hdr->page_sz) {
-		page_sz = boot_hdr->page_sz;
-		page_mask = page_sz - 1;
-		//page_mask = 2*1024 ; /*FIXME*/
+	if (hdr_ver >= BOOT_HEADER_VERSION_THREE) {
+		loaded_vboot = load_fastboot_aux_part("vendor_boot", 1);
+		if (loaded_vboot < 0) {
+			fastboot_fail("failed to load vendor_boot for v3/v4 boot image");
+			goto _cmd_boot_exit;
+		}
+		if (hdr_ver == BOOT_HEADER_VERSION_FOUR) {
+			loaded_iboot = load_fastboot_aux_part("init_boot", 0);
+			if (loaded_iboot < 0) {
+				fastboot_fail("failed to load init_boot for v4 boot image");
+				goto _cmd_boot_exit;
+			}
+		}
+		if (load_bootinfo_bootimg_with_size(data, sz) != 0) {
+			fastboot_fail("failed to parse v3/v4 boot image");
+			goto _cmd_boot_exit;
+		}
+		set_bootimg_loaded((uint32_t)(uintptr_t)ptr);
+		prepare_kernel_dtb();
+		if (relocate_ramdisk(&ramdisk_addr, &ramdisk_sz) != 0) {
+			fastboot_fail("failed to relocate ramdisk");
+			goto _cmd_boot_exit;
+		}
+		kernel_addr = get_kernel_target_addr();
+		tags_addr = get_tags_addr();
+		dprintf(INFO, "[%s] layout=%s hdr_ver=%u kernel=0x%x ramdisk=0x%x(0x%x) tags=0x%x bc=%u\n",
+			MODULE_NAME, get_boot_img_layout_name(), hdr_ver,
+			kernel_addr, ramdisk_addr, ramdisk_sz, tags_addr,
+			get_bootconfig_total_sz());
 	} else {
-		dprintf(CRITICAL,
-			"[FASTBOOT] Please specify the storage page-size in the boot header!\n");
-		fastboot_fail("Please specify the storage page-size in the boot header!\n");
-		goto _cmd_boot_exit;
-	}
+		if (load_bootinfo_bootimg_with_size(data, sz) != 0) {
+			fastboot_fail("invalid bootimage header");
+			goto _cmd_boot_exit;
+		}
 
-	kernel_actual = ROUND_TO_PAGE(boot_hdr->kernel_sz, page_mask);
-	ramdisk_actual = ROUND_TO_PAGE(boot_hdr->ramdisk_sz, page_mask);
+		dprintf(INFO,
+			"\n============================================================\n");
+		boot_hdr->magic[7] = '\0';
+		dprintf(INFO, "[%s] Android Boot IMG Hdr - Magic 	        : %s\n", MODULE_NAME,
+			boot_hdr->magic);
+		dprintf(INFO, "[%s] Android Boot IMG Hdr - Kernel Size 	: 0x%x\n", MODULE_NAME,
+			boot_hdr->kernel_sz);
+		dprintf(INFO, "[%s] Android Boot IMG Hdr - Kernel addr 	: 0x%x\n", MODULE_NAME,
+			boot_hdr->kernel_addr);
+		dprintf(INFO, "[%s] Android Boot IMG Hdr - Rootfs Size 	: 0x%x\n", MODULE_NAME,
+			boot_hdr->ramdisk_sz);
+		dprintf(INFO, "[%s] Android Boot IMG Hdr - Page Size    	: 0x%x\n", MODULE_NAME,
+			boot_hdr->page_sz);
+		dprintf(INFO, "============================================================\n");
 
-	/* sz should have atleast raw boot image */
-	if (page_sz + kernel_actual + ramdisk_actual > sz) {
-		fastboot_fail("incomplete bootimage");
-		goto _cmd_boot_exit;
-	}
+		boot_hdr->cmdline[BOOTIMG_ARGS_SZ - 1] = 0;
 
-	if ((boot_hdr->kernel_addr <= ROUND_TO_PAGE((boot_hdr->ramdisk_addr +
-			boot_hdr->ramdisk_sz), page_mask)) &&
-	    (ROUND_TO_PAGE((boot_hdr->kernel_addr + boot_hdr->kernel_sz),
-			   page_mask) >= boot_hdr->ramdisk_addr)) {
-		fastboot_fail("invalid kernel & ramdisk address: images overlap");
-		goto _cmd_boot_exit;
-	}
+		if (boot_hdr->page_sz && !(boot_hdr->page_sz & (boot_hdr->page_sz - 1))) {
+			page_sz = boot_hdr->page_sz;
+			page_mask = page_sz - 1;
+		} else {
+			dprintf(CRITICAL,
+				"[FASTBOOT] Please specify a valid page-size in the boot header!\n");
+			fastboot_fail("Please specify the storage page-size in the boot header!\n");
+			goto _cmd_boot_exit;
+		}
 
-	if ((boot_hdr->kernel_addr < DRAM_PHY_ADDR) ||
-	    (ROUND_TO_PAGE((boot_hdr->kernel_addr + boot_hdr->kernel_sz),
-			   page_mask) > (DRAM_PHY_ADDR + (u64)memory_size()))) {
-		fastboot_fail("invalid kernel address: not lie in memory");
-		goto _cmd_boot_exit;
-	}
+		kernel_actual = ROUND_TO_PAGE(boot_hdr->kernel_sz, page_mask);
+		ramdisk_actual = ROUND_TO_PAGE(boot_hdr->ramdisk_sz, page_mask);
 
-	if ((boot_hdr->kernel_addr <= _heap_end) &&
-	    (ROUND_TO_PAGE((boot_hdr->kernel_addr + boot_hdr->kernel_sz),
-			   page_mask) >= MEMBASE)) {
-		fastboot_fail("invalid kernel address: overlap with lk");
-		goto _cmd_boot_exit;
-	}
+		if (page_sz + kernel_actual + ramdisk_actual > sz) {
+			fastboot_fail("incomplete bootimage");
+			goto _cmd_boot_exit;
+		}
 
-	if ((boot_hdr->kernel_addr <= ROUND_TO_PAGE((SCRATCH_ADDR + boot_hdr->kernel_sz
-			+ boot_hdr->ramdisk_sz), page_mask)) &&
-	    (ROUND_TO_PAGE((boot_hdr->kernel_addr + boot_hdr->kernel_sz),
-			   page_mask) >= SCRATCH_ADDR)) {
-		fastboot_fail("invalid kernel address: overlap with the download image");
-		goto _cmd_boot_exit;
-	}
+		if ((boot_hdr->kernel_addr <= ROUND_TO_PAGE((boot_hdr->ramdisk_addr +
+				boot_hdr->ramdisk_sz), page_mask)) &&
+		    (ROUND_TO_PAGE((boot_hdr->kernel_addr + boot_hdr->kernel_sz),
+				   page_mask) >= boot_hdr->ramdisk_addr)) {
+			fastboot_fail("invalid kernel & ramdisk address: images overlap");
+			goto _cmd_boot_exit;
+		}
 
-	if ((boot_hdr->ramdisk_addr < DRAM_PHY_ADDR) ||
-	    (ROUND_TO_PAGE((boot_hdr->ramdisk_addr + boot_hdr->ramdisk_sz),
-			   page_mask) > (DRAM_PHY_ADDR + (u64)memory_size()))) {
-		fastboot_fail("invalid ramdisk address: not lie in memory");
-		goto _cmd_boot_exit;
-	}
+		if ((boot_hdr->kernel_addr < DRAM_PHY_ADDR) ||
+		    (ROUND_TO_PAGE((boot_hdr->kernel_addr + boot_hdr->kernel_sz),
+				   page_mask) > (DRAM_PHY_ADDR + (u64)memory_size()))) {
+			fastboot_fail("invalid kernel address: not lie in memory");
+			goto _cmd_boot_exit;
+		}
 
-	if ((boot_hdr->ramdisk_addr <= _heap_end) &&
-	    (ROUND_TO_PAGE((boot_hdr->ramdisk_addr + boot_hdr->ramdisk_sz),
-			   page_mask) >= MEMBASE)) {
-		fastboot_fail("invalid ramdisk address: overlap with lk");
-		goto _cmd_boot_exit;
-	}
+		if ((boot_hdr->kernel_addr <= _heap_end) &&
+		    (ROUND_TO_PAGE((boot_hdr->kernel_addr + boot_hdr->kernel_sz),
+				   page_mask) >= MEMBASE)) {
+			fastboot_fail("invalid kernel address: overlap with lk");
+			goto _cmd_boot_exit;
+		}
 
-	if ((boot_hdr->ramdisk_addr <= ROUND_TO_PAGE((SCRATCH_ADDR + boot_hdr->kernel_sz
-			+ boot_hdr->ramdisk_sz), page_mask)) &&
-	    (ROUND_TO_PAGE((boot_hdr->ramdisk_addr + boot_hdr->ramdisk_sz),
-			   page_mask) >= SCRATCH_ADDR)) {
-		fastboot_fail("invalid ramdisk address: overlap with the download image");
-		goto _cmd_boot_exit;
-	}
-	set_bootimg_loaded((uint32_t)ptr);
-	/* do nothing, since boot image has been loaded in scratch address */
-	//memmove((void *)SCRATCH_ADDR, ptr, boot_hdr->kernel_sz);
+		if ((boot_hdr->kernel_addr <= ROUND_TO_PAGE((SCRATCH_ADDR + boot_hdr->kernel_sz
+				+ boot_hdr->ramdisk_sz), page_mask)) &&
+		    (ROUND_TO_PAGE((boot_hdr->kernel_addr + boot_hdr->kernel_sz),
+				   page_mask) >= SCRATCH_ADDR)) {
+			fastboot_fail("invalid kernel address: overlap with the download image");
+			goto _cmd_boot_exit;
+		}
+
+		if ((boot_hdr->ramdisk_addr < DRAM_PHY_ADDR) ||
+		    (ROUND_TO_PAGE((boot_hdr->ramdisk_addr + boot_hdr->ramdisk_sz),
+				   page_mask) > (DRAM_PHY_ADDR + (u64)memory_size()))) {
+			fastboot_fail("invalid ramdisk address: not lie in memory");
+			goto _cmd_boot_exit;
+		}
+
+		if ((boot_hdr->ramdisk_addr <= _heap_end) &&
+		    (ROUND_TO_PAGE((boot_hdr->ramdisk_addr + boot_hdr->ramdisk_sz),
+				   page_mask) >= MEMBASE)) {
+			fastboot_fail("invalid ramdisk address: overlap with lk");
+			goto _cmd_boot_exit;
+		}
+
+		if ((boot_hdr->ramdisk_addr <= ROUND_TO_PAGE((SCRATCH_ADDR + boot_hdr->kernel_sz
+				+ boot_hdr->ramdisk_sz), page_mask)) &&
+		    (ROUND_TO_PAGE((boot_hdr->ramdisk_addr + boot_hdr->ramdisk_sz),
+				   page_mask) >= SCRATCH_ADDR)) {
+			fastboot_fail("invalid ramdisk address: overlap with the download image");
+			goto _cmd_boot_exit;
+		}
+		set_bootimg_loaded((uint32_t)(uintptr_t)ptr);
 
 #ifdef MTK_3LEVEL_PAGETABLE
-	/* rootfs addr */
-	arch_mmu_map((uint64_t)boot_hdr->ramdisk_addr, (uint32_t)boot_hdr->ramdisk_addr,
-		     MMU_MEMORY_TYPE_NORMAL_WRITE_BACK | MMU_MEMORY_AP_P_RW_U_NA,
-		     ROUNDUP(boot_hdr->ramdisk_sz, PAGE_SIZE));
+		arch_mmu_map((uint64_t)boot_hdr->ramdisk_addr, (uint32_t)boot_hdr->ramdisk_addr,
+			     MMU_MEMORY_TYPE_NORMAL_WRITE_BACK | MMU_MEMORY_AP_P_RW_U_NA,
+			     ROUNDUP(boot_hdr->ramdisk_sz, PAGE_SIZE));
 #endif
-	memmove((void *) boot_hdr->ramdisk_addr,
-		(ptr + boot_hdr->page_sz + kernel_actual), boot_hdr->ramdisk_sz);
+		memmove((void *)boot_hdr->ramdisk_addr,
+			(ptr + boot_hdr->page_sz + kernel_actual), boot_hdr->ramdisk_sz);
+
+		kernel_addr = boot_hdr->kernel_addr;
+		ramdisk_addr = boot_hdr->ramdisk_addr;
+		ramdisk_sz = boot_hdr->ramdisk_sz;
+		tags_addr = boot_hdr->tags_addr;
+	}
 
 #ifndef MACH_FPGA
 	int n;
 
-	cmdline_append((char *)boot_hdr->cmdline);
 	n = snprintf(cmdline_tmpbuf, CMDLINE_TMP_CONCAT_SIZE, "lcm=%1d-%s",
 		 DISP_IsLcmFound(), mt_disp_get_lcm_id());
 	if (n < 0)
@@ -806,24 +897,24 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 
 	fastboot_okay("");
 	udc_stop();
-	//mtk_wdt_init(); //re-open wdt
 	timer_cancel(&wdt_timer);
 	mtk_wdt_restart();
 
 	g_boot_mode = NORMAL_BOOT;
 	custom_port_in_kernel(g_boot_mode, cmdline_get());
-	dprintf(CRITICAL, "Kernel Address: 0x%8X\n", boot_hdr->kernel_addr);
-	dprintf(CRITICAL, "Ramdisk Address: 0x%8X\n", boot_hdr->ramdisk_addr);
-	dprintf(CRITICAL, "Atag Address: 0x%8X\n", boot_hdr->tags_addr);
-	dprintf(CRITICAL, "Command: %s\n", boot_hdr->cmdline);
+	dprintf(CRITICAL, "Kernel Address: 0x%8X\n", kernel_addr);
+	dprintf(CRITICAL, "Ramdisk Address: 0x%8X\n", ramdisk_addr);
+	dprintf(CRITICAL, "Atag Address: 0x%8X\n", tags_addr);
 
-	boot_linux((void *) boot_hdr->kernel_addr, (void *) boot_hdr->tags_addr,
-		   (char *) cmdline_get(), board_machtype(),
-		   (void *) boot_hdr->ramdisk_addr, boot_hdr->ramdisk_sz);
+	boot_linux((void *)(uintptr_t)kernel_addr, (unsigned *)(uintptr_t)tags_addr,
+		   board_machtype(), (void *)(uintptr_t)ramdisk_addr, ramdisk_sz);
 _cmd_boot_exit:
+	if (loaded_vboot > 0)
+		bootimg_free_work_buf("vendor_boot");
+	if (loaded_iboot > 0)
+		bootimg_free_work_buf("init_boot");
 	free(boot_hdr);
 	return;
-
 }
 
 
