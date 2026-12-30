@@ -36,6 +36,7 @@
 void *bootimg_alloc_work_buf(const char *name, uint32_t img_len);
 void bootimg_free_work_buf(const char *name);
 void *get_img_work_buf(const char *name);
+uint32_t get_img_work_buf_sz(const char *name);
 void free_bootimgs(void);
 
 #endif /* _IMG_WORKBUF_H_ */

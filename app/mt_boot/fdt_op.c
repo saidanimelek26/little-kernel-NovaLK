@@ -424,6 +424,113 @@ int bldr_load_dtb_from_boot(char *part_name, u32 *dtb_final_addr, uint64_t *reco
 		goto _end;
 	}
 	p_boot_hdr = (void *)ptr;
+	if (p_boot_hdr->header_version >= BOOT_HEADER_VERSION_THREE) {
+		struct vendor_boot_img_hdr_v4 vhdr;
+		struct bootimg_hdr mblock_hdr;
+		const char *vboot_part = "vendor_boot";
+		uint32_t vhdr_sz;
+		uint32_t vpage;
+		uint32_t dtb_off;
+		uint32_t read_sz;
+		ssize_t rlen;
+
+		if (p_boot_hdr->header_version > BOOT_HEADER_VERSION_FOUR) {
+			pal_log_err("unsupported boot header version: %u\n",
+				    p_boot_hdr->header_version);
+			ret = -1;
+			goto _end;
+		}
+		if (partition_exists(vboot_part) != PART_OK) {
+			pal_log_err("vendor_boot partition not found\n");
+			ret = -1;
+			goto _end;
+		}
+		memset(&vhdr, 0, sizeof(vhdr));
+		rlen = partition_read(vboot_part, (off_t)0, (u8 *)&vhdr, sizeof(vhdr));
+		if (rlen < (ssize_t)VENDOR_BOOT_IMAGE_HEADER_V3_SIZE ||
+		    !vendor_bootimg_hdr_valid((const uint8_t *)&vhdr)) {
+			pal_log_err("invalid vendor_boot header\n");
+			ret = -1;
+			goto _end;
+		}
+		if (vhdr.header_version != BOOT_HEADER_VERSION_THREE &&
+		    vhdr.header_version != BOOT_HEADER_VERSION_FOUR) {
+			pal_log_err("unsupported vendor_boot version: %u\n",
+				    vhdr.header_version);
+			ret = -1;
+			goto _end;
+		}
+		vpage = vhdr.page_size;
+		if (vpage < 2048 || vpage > 65536 || (vpage & (vpage - 1)) != 0) {
+			pal_log_err("invalid vendor_boot page size: 0x%x\n", vpage);
+			ret = -1;
+			goto _end;
+		}
+		vhdr_sz = (vhdr.header_version == BOOT_HEADER_VERSION_FOUR) ?
+			  VENDOR_BOOT_IMAGE_HEADER_V4_SIZE :
+			  VENDOR_BOOT_IMAGE_HEADER_V3_SIZE;
+		if (vhdr.header_size >= vhdr_sz)
+			vhdr_sz = vhdr.header_size;
+
+		*dtb_final_addr = vhdr.tags_addr;
+		memset(&mblock_hdr, 0, sizeof(mblock_hdr));
+		mblock_hdr.kernel_addr = vhdr.kernel_addr;
+		mblock_hdr.ramdisk_addr = vhdr.ramdisk_addr;
+		mblock_hdr.tags_addr = vhdr.tags_addr;
+		mboot_allocate_bootimg_from_mblock(&mblock_hdr);
+
+		platform_parse_bootopt_len(vhdr.cmdline, VENDOR_BOOT_ARGS_SIZE);
+		platform_parse_bootopt_len(((struct boot_img_hdr_v4 *)ptr)->cmdline,
+					   sizeof(((struct boot_img_hdr_v4 *)ptr)->cmdline));
+
+		dtb_size = vhdr.dtb_size;
+		if (dtb_size == 0 || dtb_size > DTB_MAX_SIZE) {
+			pal_log_err("invalid vendor_boot dtb size: 0x%x\n", dtb_size);
+			ret = -1;
+			goto _end;
+		}
+		dtb_off = ROUNDUP(vhdr_sz, vpage) + ROUNDUP(vhdr.vendor_ramdisk_size, vpage);
+		read_sz = ROUNDUP(dtb_size, vpage);
+		if (read_sz > DTB_MAX_SIZE)
+			read_sz = dtb_size;
+		ret = partition_read(vboot_part, (off_t)dtb_off, (u8 *)ptr, (size_t)read_sz);
+		if (ret < 0) {
+			pal_log_err("partition_read for vendor_boot dtb failed, ret: 0x%x\n", ret);
+			goto _end;
+		}
+		if (DT_TABLE_MAGIC == fdt_magic(ptr)) {
+			struct dt_table_header *hdr = (struct dt_table_header *)ptr;
+			uint32_t entries_off = fdt32_to_cpu(hdr->dt_entries_offset);
+			uint32_t entry_sz = fdt32_to_cpu(hdr->dt_entry_size);
+			uint32_t entry_cnt = fdt32_to_cpu(hdr->dt_entry_count);
+			struct dt_table_entry *entry;
+			uint32_t dt_off;
+
+			if (entry_cnt == 0 || entry_sz < sizeof(struct dt_table_entry) ||
+			    entries_off + entry_sz > dtb_size) {
+				ret = -1;
+				goto _end;
+			}
+			entry = (struct dt_table_entry *)(ptr + entries_off);
+			dt_off = fdt32_to_cpu(entry->dt_offset);
+			if (dt_off + sizeof(struct fdt_header) > dtb_size ||
+			    fdt_magic(ptr + dt_off) != FDT_MAGIC) {
+				ret = -1;
+				goto _end;
+			}
+			dtb_addr = (u32)(ptr + dt_off);
+			dtb_size = fdt_totalsize(ptr + dt_off);
+		} else if (FDT_MAGIC == fdt_magic(ptr)) {
+			dtb_addr = (u32)ptr;
+			dtb_size = fdt_totalsize(ptr);
+		} else {
+			pal_log_err("invalid vendor_boot dtb magic\n");
+			ret = -1;
+			goto _end;
+		}
+		goto _dt_relocate;
+	}
+
 	*dtb_final_addr = p_boot_hdr->tags_addr;
 	/* Under recovery, get dtbo info from bootimg hdr version 1 */
 	if (!strcmp(part_name, "recovery")) {
@@ -439,21 +546,25 @@ int bldr_load_dtb_from_boot(char *part_name, u32 *dtb_final_addr, uint64_t *reco
 	/* Claim the DT/kernel/ramdisk addr from mblock */
 	mboot_allocate_bootimg_from_mblock(p_boot_hdr);
 	/* decide whether this is 64bit kernel from cmdline */
-	platform_parse_bootopt(p_boot_hdr->cmdline);
+	platform_parse_bootopt_len(p_boot_hdr->cmdline, BOOTIMG_ARGS_SZ);
 	if (p_boot_hdr->header_version >= BOOT_HEADER_VERSION_TWO) {
+		uint32_t read_sz;
+
 		dtb_size = p_boot_hdr->dtb_size;
 		tmp = p_boot_hdr->page_sz
 			+ ROUNDUP(p_boot_hdr->kernel_sz, p_boot_hdr->page_sz)
 			+ ROUNDUP(p_boot_hdr->ramdisk_sz, p_boot_hdr->page_sz)
 			+ ROUNDUP(p_boot_hdr->second_sz, p_boot_hdr->page_sz)
 			+ ROUNDUP(p_boot_hdr->recovery_dtbo_size, p_boot_hdr->page_sz);
-		if (dtb_size == 0) {
+		if (dtb_size == 0 || dtb_size > DTB_MAX_SIZE) {
 			pal_log_err("can't find v2 dtb\n");
 			ret = -1;
 			goto _end;
 		}
-		ret = partition_read(part_name, (off_t)tmp, (u8 *)ptr,
-			(size_t)ROUNDUP(dtb_size, p_boot_hdr->page_sz));
+		read_sz = ROUNDUP(dtb_size, p_boot_hdr->page_sz);
+		if (read_sz > DTB_MAX_SIZE)
+			read_sz = dtb_size;
+		ret = partition_read(part_name, (off_t)tmp, (u8 *)ptr, (size_t)read_sz);
 		if (ret < 0) {
 			pal_log_err("partition_read for v2 dtb failed, ret: 0x%x\n", ret);
 			goto _end;
@@ -462,15 +573,39 @@ int bldr_load_dtb_from_boot(char *part_name, u32 *dtb_final_addr, uint64_t *reco
 		if (DT_TABLE_MAGIC == fdt_magic(ptr))
 		{
 			struct dt_table_header *hdr = (struct dt_table_header *)ptr;
-			uint32_t dt_entry_count = fdt32_to_cpu(hdr->dt_entry_count);
-			dtb_addr = (u32)ptr + sizeof(struct dt_table_header)
-				+ dt_entry_count * sizeof(struct dt_table_entry);
+			uint32_t entries_off = fdt32_to_cpu(hdr->dt_entries_offset);
+			uint32_t entry_sz = fdt32_to_cpu(hdr->dt_entry_size);
+			uint32_t entry_cnt = fdt32_to_cpu(hdr->dt_entry_count);
+			struct dt_table_entry *entry;
+			uint32_t dt_off;
+
+			if (entry_cnt == 0 || entry_sz < sizeof(struct dt_table_entry) ||
+			    entries_off + entry_sz > dtb_size) {
+				ret = -1;
+				goto _end;
+			}
+			entry = (struct dt_table_entry *)(ptr + entries_off);
+			dt_off = fdt32_to_cpu(entry->dt_offset);
+			if (dt_off + sizeof(struct fdt_header) > dtb_size ||
+			    fdt_magic(ptr + dt_off) != FDT_MAGIC) {
+				ret = -1;
+				goto _end;
+			}
+			dtb_addr = (u32)(ptr + dt_off);
+			dtb_size = fdt_totalsize(ptr + dt_off);
 			pal_log_err("find v2 dtb with mkdtimg format, dtb file offset: 0x%x\n", tmp);
 		}
 		else if (FDT_MAGIC == fdt_magic(ptr))
 		{
 			dtb_addr = (u32)ptr;
+			dtb_size = fdt_totalsize(ptr);
 			pal_log_err("find v2 dtb with fdt format only, dtb file offset: 0x%x\n", tmp);
+		}
+		else
+		{
+			pal_log_err("invalid v2 dtb magic\n");
+			ret = -1;
+			goto _end;
 		}
 		goto _dt_relocate;
 	}
