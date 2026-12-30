@@ -63,7 +63,7 @@
 
 #define KB (1024)
 #define MB (1024 * KB)
-#define AVB_HEAP_SZ (140 * MB)
+#define AVB_HEAP_SZ (192 * MB)
 #define TMPBUF_SIZE (200)
 
 #define CMDLINE_ROOT_RAM           "root=/dev/ram"
@@ -80,9 +80,11 @@ void *avb_heap;
 uint32_t avb_heap_sz;
 
 static const char *boot_partitions[] = {"boot", NULL, NULL, NULL};
-static const char *recovery_partitions[] = {"recovery", NULL, NULL};
 static uint32_t boot_partitions_sz = sizeof(boot_partitions) / sizeof(char *) - 1;
+#ifndef RECOVERY_AS_BOOT
+static const char *recovery_partitions[] = {"recovery", NULL, NULL};
 static uint32_t recovery_partitions_sz = sizeof(recovery_partitions) / sizeof(char *) - 1;
+#endif
 
 /* please keep avb_cmdline_attrs and avb_dt_attrs sync since we
  * use them for cmdline attrs to dt attrs conversion */

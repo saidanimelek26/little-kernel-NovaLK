@@ -1,8 +1,8 @@
-name: Build LK Bootloader for Realme C21
+name: Build LK Bootloader for Redmi Note 11S
 
 on:
   push:
-    branches: [ main, roar ]
+    branches: [ Note11S, main ]
   pull_request:
   workflow_dispatch:
 
@@ -16,7 +16,6 @@ jobs:
 
     - name: Fix scripts permissions
       run: |
-        # Ensure mkimage and all shell scripts are executable to prevent Error 126
         chmod +x scripts/mkimage
         find scripts/ -type f -name "*.sh" -exec chmod +x {} +
 
@@ -24,7 +23,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y python2
-        sudo ln -s /usr/bin/python2 /usr/local/bin/python
+        sudo ln -sf /usr/bin/python2 /usr/local/bin/python
 
     - name: Cache GCC toolchain
       id: cache-gcc
@@ -43,34 +42,23 @@ jobs:
     - name: Build LK
       run: |
         export python=python2
-        # The '|| true' allows the build to finish and upload artifacts even if the signing step fails
-        TOOLCHAIN_PREFIX=~/gcc-toolchain/bin/arm-linux-androideabi- make rmx2180 || true
+        TOOLCHAIN_PREFIX=~/gcc-toolchain/bin/arm-linux-androideabi- make -j$(nproc) fleur
 
-    - name: Verify C21 DTBO index patch
+    - name: Verify wrapped LK image
       run: |
-        # We check the binary for the specific project string to confirm the fix is applied
-        grep -a -q "C21/20701: PCB_ID high" build-rmx2180/lk-bin.img
-        echo "C21/20701 DTBO index patch is present in lk-bin.img"
-
-    - name: Create dtb.cfg
-      run: |
-        echo "NAME = lk_main_dtb" > lk_main_dtb.cfg
-        cat lk_main_dtb.cfg
+        python3 scripts/cert_wrap.py --check build-fleur/lk-wrap.img
 
     - name: List build files
       run: |
-        echo "=== Build directory contents ==="
-        ls -lh build-rmx2180/
-        echo "================================"
+        ls -lh build-fleur/
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: realme-c21-lk-complete
+        name: redmi-note11s-lk-complete
         path: |
-          build-rmx2180/lk.img
-          build-rmx2180/lk-bin.img
-          build-rmx2180/lk-no-mtk-header.bin
-          build-rmx2180/lk-verified.img
-          build-rmx2180/lk-sign.img
-          build-rmx2180/lk-dtb.img
+          build-fleur/lk-wrap.img
+          build-fleur/lk-sign.img
+          build-fleur/lk.img
+          build-fleur/lk-dtb.img
+          build-fleur/lk-no-mtk-header.bin
