@@ -139,6 +139,12 @@ uint32_t get_init_boot_signature_sz(void);
 uint32_t get_bootconfig_addr(void);
 uint32_t get_bootconfig_sz(void);
 uint32_t get_bootconfig_total_sz(void);
+int bootimg_is_gki_boot(void);
+int bootimg_uses_bootconfig(void);
+int bootconfig_finalize(uint32_t ramdisk_addr, uint32_t ramdisk_sz,
+			uint32_t ramdisk_max_sz, const char *cmdline,
+			char *out_cmdline, uint32_t out_cmdline_sz,
+			uint32_t *out_ramdisk_sz);
 uint32_t get_recovery_dtbo_sz(void);
 uint64_t get_recovery_dtbo_offset(void);
 uint32_t get_recovery_dtbo_loaded(void);
