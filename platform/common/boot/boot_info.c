@@ -190,9 +190,10 @@ static int match_entry_board_id(const struct vendor_ramdisk_table_entry_v4 *entr
 static int should_load_vendor_ramdisk_entry(
 	const struct vendor_ramdisk_table_entry_v4 *entry,
 	int is_recovery,
-	int has_recovery_entry)
+	int has_recovery_entry,
+	int ignore_board_id)
 {
-	if (!match_entry_board_id(entry))
+	if (!ignore_board_id && !match_entry_board_id(entry))
 		return 0;
 
 	switch (entry->ramdisk_type) {
@@ -213,8 +214,10 @@ static int compute_vendor_ramdisk_selection(uint32_t *out_sz)
 	const uint8_t *table_base;
 	uint32_t i;
 	uint32_t total = 0;
+	uint32_t matched = 0;
 	int is_recovery = is_recovery_boot_ctx();
 	int has_recovery = 0;
+	int pass;
 
 	if (g_boot_info.vendorboot_hdr_version < BOOT_HEADER_VERSION_FOUR ||
 	    g_boot_info.vendor_ramdisk_table_entry_num == 0) {
@@ -226,23 +229,30 @@ static int compute_vendor_ramdisk_selection(uint32_t *out_sz)
 		g_boot_info.vendorbootimg_load_addr +
 		g_boot_info.vendor_ramdisk_table_offset);
 
-	for (i = 0; i < g_boot_info.vendor_ramdisk_table_entry_num; i++) {
-		const struct vendor_ramdisk_table_entry_v4 *entry =
-			(const struct vendor_ramdisk_table_entry_v4 *)(
-				table_base + i * g_boot_info.vendor_ramdisk_table_entry_sz);
-		if (entry->ramdisk_type == VENDOR_RAMDISK_TYPE_RECOVERY &&
-		    match_entry_board_id(entry))
-			has_recovery = 1;
-	}
-
-	for (i = 0; i < g_boot_info.vendor_ramdisk_table_entry_num; i++) {
-		const struct vendor_ramdisk_table_entry_v4 *entry =
-			(const struct vendor_ramdisk_table_entry_v4 *)(
-				table_base + i * g_boot_info.vendor_ramdisk_table_entry_sz);
-		if (!should_load_vendor_ramdisk_entry(entry, is_recovery, has_recovery))
-			continue;
-		if (add_u32_checked(total, entry->ramdisk_size, &total) < 0)
-			return -1;
+	for (pass = 0; pass < 2; pass++) {
+		total = 0;
+		matched = 0;
+		has_recovery = 0;
+		for (i = 0; i < g_boot_info.vendor_ramdisk_table_entry_num; i++) {
+			const struct vendor_ramdisk_table_entry_v4 *entry =
+				(const struct vendor_ramdisk_table_entry_v4 *)(
+					table_base + i * g_boot_info.vendor_ramdisk_table_entry_sz);
+			if (entry->ramdisk_type == VENDOR_RAMDISK_TYPE_RECOVERY &&
+			    (pass || match_entry_board_id(entry)))
+				has_recovery = 1;
+		}
+		for (i = 0; i < g_boot_info.vendor_ramdisk_table_entry_num; i++) {
+			const struct vendor_ramdisk_table_entry_v4 *entry =
+				(const struct vendor_ramdisk_table_entry_v4 *)(
+					table_base + i * g_boot_info.vendor_ramdisk_table_entry_sz);
+			if (!should_load_vendor_ramdisk_entry(entry, is_recovery, has_recovery, pass))
+				continue;
+			if (add_u32_checked(total, entry->ramdisk_size, &total) < 0)
+				return -1;
+			matched++;
+		}
+		if (matched > 0)
+			break;
 	}
 
 	*out_sz = total;
@@ -255,8 +265,10 @@ static int copy_vendor_ramdisk(uint8_t *dst, uint32_t dst_max, uint32_t *out_cop
 	const uint8_t *table_base;
 	uint32_t i;
 	uint32_t copied = 0;
+	uint32_t matched = 0;
 	int is_recovery = is_recovery_boot_ctx();
 	int has_recovery = 0;
+	int pass;
 
 	ramdisk_base = (const uint8_t *)(uintptr_t)(
 		g_boot_info.vendorbootimg_load_addr +
@@ -276,29 +288,39 @@ static int copy_vendor_ramdisk(uint8_t *dst, uint32_t dst_max, uint32_t *out_cop
 		g_boot_info.vendorbootimg_load_addr +
 		g_boot_info.vendor_ramdisk_table_offset);
 
-	for (i = 0; i < g_boot_info.vendor_ramdisk_table_entry_num; i++) {
-		const struct vendor_ramdisk_table_entry_v4 *entry =
-			(const struct vendor_ramdisk_table_entry_v4 *)(
-				table_base + i * g_boot_info.vendor_ramdisk_table_entry_sz);
-		if (entry->ramdisk_type == VENDOR_RAMDISK_TYPE_RECOVERY &&
-		    match_entry_board_id(entry))
-			has_recovery = 1;
-	}
+	for (pass = 0; pass < 2; pass++) {
+		copied = 0;
+		matched = 0;
+		has_recovery = 0;
+		for (i = 0; i < g_boot_info.vendor_ramdisk_table_entry_num; i++) {
+			const struct vendor_ramdisk_table_entry_v4 *entry =
+				(const struct vendor_ramdisk_table_entry_v4 *)(
+					table_base + i * g_boot_info.vendor_ramdisk_table_entry_sz);
+			if (entry->ramdisk_type == VENDOR_RAMDISK_TYPE_RECOVERY &&
+			    (pass || match_entry_board_id(entry)))
+				has_recovery = 1;
+		}
+		for (i = 0; i < g_boot_info.vendor_ramdisk_table_entry_num; i++) {
+			const struct vendor_ramdisk_table_entry_v4 *entry =
+				(const struct vendor_ramdisk_table_entry_v4 *)(
+					table_base + i * g_boot_info.vendor_ramdisk_table_entry_sz);
+			uint32_t next;
 
-	for (i = 0; i < g_boot_info.vendor_ramdisk_table_entry_num; i++) {
-		const struct vendor_ramdisk_table_entry_v4 *entry =
-			(const struct vendor_ramdisk_table_entry_v4 *)(
-				table_base + i * g_boot_info.vendor_ramdisk_table_entry_sz);
-		uint32_t next;
-
-		if (!should_load_vendor_ramdisk_entry(entry, is_recovery, has_recovery))
-			continue;
-		if (add_u32_checked(copied, entry->ramdisk_size, &next) < 0 || next > dst_max)
-			return -1;
-		if (entry->ramdisk_size > 0)
-			memcpy(dst + copied, ramdisk_base + entry->ramdisk_offset,
-			       entry->ramdisk_size);
-		copied = next;
+			if (!should_load_vendor_ramdisk_entry(entry, is_recovery, has_recovery, pass))
+				continue;
+			if (add_u32_checked(copied, entry->ramdisk_size, &next) < 0 || next > dst_max)
+				return -1;
+			if (entry->ramdisk_size > 0)
+				memcpy(dst + copied, ramdisk_base + entry->ramdisk_offset,
+				       entry->ramdisk_size);
+			copied = next;
+			matched++;
+		}
+		if (matched > 0) {
+			if (pass)
+				pal_log_err("vendor ramdisk board_id mismatch; loaded fallback entries\n");
+			break;
+		}
 	}
 
 	*out_copied = copied;
@@ -1251,9 +1273,15 @@ int load_bootinfo_bootimg_with_size(void *bootimg_addr, uint32_t bootimg_sz)
 		return ret;
 	}
 
+#define BOOTCONFIG_EXTRA_RESERVE 0x2000U
+
 	if (add_u32_checked(g_boot_info.selected_vendor_ramdisk_sz,
 			    get_generic_ramdisk_sz(), &total_ramdisk_sz) < 0 ||
 	    add_u32_checked(total_ramdisk_sz, g_boot_info.bootconfig_total_sz,
+			    &total_ramdisk_sz) < 0)
+		return -EINVAL;
+	if (bootimg_uses_bootconfig() &&
+	    add_u32_checked(total_ramdisk_sz, BOOTCONFIG_EXTRA_RESERVE,
 			    &total_ramdisk_sz) < 0)
 		return -EINVAL;
 
@@ -1605,6 +1633,270 @@ uint32_t get_bootconfig_sz(void)
 uint32_t get_bootconfig_total_sz(void)
 {
 	return g_boot_info.bootconfig_total_sz;
+}
+
+int bootimg_is_gki_boot(void)
+{
+	return (g_boot_info.hdr_loaded &&
+		g_boot_info.bootimg_hdr_version >= BOOT_HEADER_VERSION_THREE);
+}
+
+int bootimg_uses_bootconfig(void)
+{
+	return (g_boot_info.hdr_loaded &&
+		(g_boot_info.bootimg_hdr_version >= BOOT_HEADER_VERSION_FOUR ||
+		 g_boot_info.bootconfig_sz > 0));
+}
+
+static int bc_append_bytes(char *buf, uint32_t cap, uint32_t *len,
+			   const char *src, uint32_t n)
+{
+	uint32_t next;
+
+	if (add_u32_checked(*len, n, &next) < 0 || next >= cap)
+		return -1;
+	memcpy(buf + *len, src, n);
+	*len = next;
+	buf[*len] = '\0';
+	return 0;
+}
+
+static int bc_val_needs_quotes(const char *val, uint32_t vlen)
+{
+	uint32_t i;
+
+	if (vlen == 0)
+		return 1;
+	for (i = 0; i < vlen; i++) {
+		unsigned char c = (unsigned char)val[i];
+		int ok = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			  (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-');
+		if (!ok)
+			return 1;
+	}
+	return 0;
+}
+
+static int bc_append_androidboot_tok(char *bc_buf, uint32_t bc_cap, uint32_t *bc_len,
+				    const char *tok, uint32_t tok_len)
+{
+	const char *eq = NULL;
+	uint32_t i;
+
+	for (i = 0; i < tok_len; i++) {
+		if (tok[i] == '=') {
+			eq = tok + i;
+			break;
+		}
+	}
+	if (!eq) {
+		if (bc_append_bytes(bc_buf, bc_cap, bc_len, tok, tok_len) < 0 ||
+		    bc_append_bytes(bc_buf, bc_cap, bc_len, "\n", 1) < 0)
+			return -1;
+		return 0;
+	}
+
+	{
+		uint32_t klen = (uint32_t)(eq - tok);
+		const char *val = eq + 1;
+		uint32_t vlen = tok_len - klen - 1;
+		int quoted = (vlen >= 2 && val[0] == '"' && val[vlen - 1] == '"');
+
+		if (bc_append_bytes(bc_buf, bc_cap, bc_len, tok, klen) < 0 ||
+		    bc_append_bytes(bc_buf, bc_cap, bc_len, " = ", 3) < 0)
+			return -1;
+		if (!quoted && bc_val_needs_quotes(val, vlen)) {
+			if (bc_append_bytes(bc_buf, bc_cap, bc_len, "\"", 1) < 0)
+				return -1;
+			for (i = 0; i < vlen; i++) {
+				if (val[i] == '"' || val[i] == '\\') {
+					if (bc_append_bytes(bc_buf, bc_cap, bc_len, "\\", 1) < 0)
+						return -1;
+				}
+				if (bc_append_bytes(bc_buf, bc_cap, bc_len, &val[i], 1) < 0)
+					return -1;
+			}
+			if (bc_append_bytes(bc_buf, bc_cap, bc_len, "\"", 1) < 0)
+				return -1;
+		} else {
+			if (bc_append_bytes(bc_buf, bc_cap, bc_len, val, vlen) < 0)
+				return -1;
+		}
+		if (bc_append_bytes(bc_buf, bc_cap, bc_len, "\n", 1) < 0)
+			return -1;
+	}
+	return 0;
+}
+
+int bootconfig_finalize(uint32_t ramdisk_addr, uint32_t ramdisk_sz,
+			uint32_t ramdisk_max_sz, const char *cmdline,
+			char *out_cmdline, uint32_t out_cmdline_sz,
+			uint32_t *out_ramdisk_sz)
+{
+	char *bc_buf = NULL;
+	uint32_t bc_cap;
+	uint32_t bc_len = 0;
+	uint32_t out_len = 0;
+	uint32_t base_rd_sz = ramdisk_sz;
+	uint32_t existing_bc_sz = 0;
+	uint32_t existing_data_sz = 0;
+	const uint8_t *existing_data = NULL;
+	uint8_t *existing_copy = NULL;
+	int has_bc_tok = 0;
+	const char *p;
+	int ret = 0;
+
+	if (out_ramdisk_sz)
+		*out_ramdisk_sz = ramdisk_sz;
+	if (!bootimg_uses_bootconfig())
+		return 0;
+	if (!ramdisk_addr || !cmdline || !out_cmdline || out_cmdline_sz < 16U || !out_ramdisk_sz)
+		return -1;
+
+	existing_bc_sz = g_boot_info.bootconfig_total_sz;
+	if (existing_bc_sz > 0) {
+		if (existing_bc_sz > ramdisk_sz)
+			return -1;
+		base_rd_sz = ramdisk_sz - existing_bc_sz;
+		existing_data = (const uint8_t *)(uintptr_t)(ramdisk_addr + base_rd_sz);
+		if (bootconfig_has_trailer(existing_data, existing_bc_sz)) {
+			uint32_t stored_sz = read_le32(existing_data + existing_bc_sz - BOOTCONFIG_TRAILER_SIZE);
+			if (stored_sz > existing_bc_sz - BOOTCONFIG_TRAILER_SIZE)
+				return -1;
+			existing_data = existing_data + (existing_bc_sz - BOOTCONFIG_TRAILER_SIZE - stored_sz);
+			existing_data_sz = stored_sz;
+			while (existing_data_sz > 0 && existing_data[existing_data_sz - 1] == '\0')
+				existing_data_sz--;
+		} else {
+			existing_data_sz = existing_bc_sz;
+		}
+	}
+
+	bc_cap = out_cmdline_sz + existing_data_sz + 256U;
+	bc_buf = (char *)malloc(bc_cap);
+	if (!bc_buf)
+		return -1;
+	bc_buf[0] = '\0';
+	out_cmdline[0] = '\0';
+
+	if (existing_data_sz > 0) {
+		existing_copy = (uint8_t *)malloc(existing_data_sz);
+		if (!existing_copy) {
+			ret = -1;
+			goto out;
+		}
+		memcpy(existing_copy, existing_data, existing_data_sz);
+	}
+
+	p = cmdline;
+	while (*p != '\0') {
+		const char *start;
+		uint32_t tok_len;
+		int in_quote = 0;
+
+		while (*p == ' ' || *p == '\t' || *p == '\n')
+			p++;
+		if (*p == '\0')
+			break;
+		start = p;
+		while (*p != '\0' && (in_quote || (*p != ' ' && *p != '\t' && *p != '\n'))) {
+			if (*p == '"')
+				in_quote = !in_quote;
+			p++;
+		}
+		tok_len = (uint32_t)(p - start);
+		if (tok_len >= 12U && memcmp(start, "androidboot.", 12) == 0) {
+			if (bc_append_androidboot_tok(bc_buf, bc_cap, &bc_len, start, tok_len) < 0) {
+				ret = -1;
+				goto out;
+			}
+		} else {
+			if (tok_len == 10U && memcmp(start, "bootconfig", 10) == 0)
+				has_bc_tok = 1;
+			if (out_len > 0 && bc_append_bytes(out_cmdline, out_cmdline_sz, &out_len, " ", 1) < 0) {
+				ret = -1;
+				goto out;
+			}
+			if (bc_append_bytes(out_cmdline, out_cmdline_sz, &out_len, start, tok_len) < 0) {
+				ret = -1;
+				goto out;
+			}
+		}
+	}
+
+	if (existing_copy && existing_data_sz > 0) {
+		if (bc_len > 0 && bc_buf[bc_len - 1] != '\n') {
+			if (bc_append_bytes(bc_buf, bc_cap, &bc_len, "\n", 1) < 0) {
+				ret = -1;
+				goto out;
+			}
+		}
+		if (bc_append_bytes(bc_buf, bc_cap, &bc_len, (const char *)existing_copy, existing_data_sz) < 0) {
+			ret = -1;
+			goto out;
+		}
+		if (bc_buf[bc_len - 1] != '\n') {
+			if (bc_append_bytes(bc_buf, bc_cap, &bc_len, "\n", 1) < 0) {
+				ret = -1;
+				goto out;
+			}
+		}
+	}
+
+	if (bc_len == 0) {
+		ret = 0;
+		goto out;
+	}
+
+	if (!has_bc_tok) {
+		if (out_len > 0 && bc_append_bytes(out_cmdline, out_cmdline_sz, &out_len, " ", 1) < 0) {
+			ret = -1;
+			goto out;
+		}
+		if (bc_append_bytes(out_cmdline, out_cmdline_sz, &out_len, "bootconfig", 10) < 0) {
+			ret = -1;
+			goto out;
+		}
+	}
+
+	{
+		uint32_t pad = (4U - (bc_len & 3U)) & 3U;
+		uint32_t aligned_sz;
+		uint32_t total_bc;
+		uint32_t final_rd;
+		uint32_t sum;
+		uint8_t *dst = (uint8_t *)(uintptr_t)(ramdisk_addr + base_rd_sz);
+
+		if (add_u32_checked(bc_len, pad, &aligned_sz) < 0 ||
+		    add_u32_checked(aligned_sz, BOOTCONFIG_TRAILER_SIZE, &total_bc) < 0 ||
+		    add_u32_checked(base_rd_sz, total_bc, &final_rd) < 0) {
+			ret = -1;
+			goto out;
+		}
+		if (ramdisk_max_sz != 0 && final_rd > ramdisk_max_sz) {
+			pal_log_err("bootconfig overflow: %u > %u\n", final_rd, ramdisk_max_sz);
+			ret = -1;
+			goto out;
+		}
+		memcpy(dst, bc_buf, bc_len);
+		if (pad > 0)
+			memset(dst + bc_len, 0, pad);
+		sum = bootconfig_checksum(dst, aligned_sz);
+		write_le32(dst + aligned_sz, aligned_sz);
+		write_le32(dst + aligned_sz + 4, sum);
+		memcpy(dst + aligned_sz + 8, BOOTCONFIG_MAGIC, BOOTCONFIG_MAGIC_SIZE);
+
+		g_boot_info.bootconfig_addr = (uint32_t)(uintptr_t)dst;
+		g_boot_info.bootconfig_total_sz = total_bc;
+		*out_ramdisk_sz = final_rd;
+		ret = 1;
+	}
+
+out:
+	if (existing_copy)
+		free(existing_copy);
+	free(bc_buf);
+	return ret;
 }
 
 uint32_t get_main_dtb_size(void)

@@ -117,11 +117,16 @@ void bootargs_init(void *fdt)
 		}
 	}
 	if (temp_ptr != 0) {
+		if (temp_ptr[0] != ' ' && cmdline_tail > g_cmdline && cmdline_tail[-1] != ' ' &&
+		    cmdline_tail + 1 < cmdline_end)
+			*cmdline_tail++ = ' ';
 		n = snprintf(cmdline_tail, cmdline_end - cmdline_tail, "%s", temp_ptr);
 		if (n < 0)
 			dprintf(INFO, "snprintf error in %s:%d\n", __FILE__, __LINE__);
-		else
+		else if (cmdline_tail + n < cmdline_end)
 			cmdline_tail += n;
+		else
+			cmdline_tail = cmdline_end - 1;
 	}
 
 	bootargs_inited = 1;
@@ -188,6 +193,7 @@ bool cmdline_append(const char *append_string)
 	append_string_len = strlen(append_string);
 	validate_cmdline_boundary((cmdline_tail + append_string_len + 1), cmdline_end);
 	*cmdline_tail++ = ' ';
+	*cmdline_tail = '\0';
 	strncat(cmdline_tail, append_string, cmdline_end - cmdline_tail);
 	cmdline_tail += append_string_len;
 	exit_critical_section();
@@ -196,7 +202,10 @@ bool cmdline_append(const char *append_string)
 
 bool cmdline_overwrite(const char *overwrite_string)
 {
-	int cmd_len;
+	size_t cmd_len;
+
+	if (!overwrite_string)
+		return false;
 	cmd_len = strlen(overwrite_string);
 	if (cmd_len > CMDLINE_LEN - 1) {
 		pal_log_err(CMDLINE_OVERFLOW_STR"\n");
@@ -204,9 +213,131 @@ bool cmdline_overwrite(const char *overwrite_string)
 		return false;
 	}
 	enter_critical_section();
-	strncpy(g_cmdline, overwrite_string, CMDLINE_LEN - 1);
+	memcpy(g_cmdline, overwrite_string, cmd_len);
+	g_cmdline[cmd_len] = '\0';
+	cmdline_tail = g_cmdline + cmd_len;
 	exit_critical_section();
 	return true;
+}
+
+static int find_cmdline_token(const char *buf, const char *key, size_t *out_len)
+{
+	const char *p = buf;
+	size_t klen;
+	int match_prefix;
+
+	if (!buf || !key || key[0] == '\0')
+		return -1;
+	klen = strlen(key);
+	match_prefix = (key[klen - 1] == '=');
+
+	while (*p != '\0') {
+		const char *start;
+		int in_quote = 0;
+
+		while (*p == ' ' || *p == '\t' || *p == '\n')
+			p++;
+		if (*p == '\0')
+			break;
+		start = p;
+		while (*p != '\0' && (in_quote || (*p != ' ' && *p != '\t' && *p != '\n'))) {
+			if (*p == '"')
+				in_quote = !in_quote;
+			p++;
+		}
+		if (match_prefix) {
+			if ((size_t)(p - start) >= klen && strncmp(start, key, klen) == 0) {
+				if (out_len)
+					*out_len = (size_t)(p - start);
+				return (int)(start - buf);
+			}
+		} else {
+			if ((size_t)(p - start) == klen && strncmp(start, key, klen) == 0) {
+				if (out_len)
+					*out_len = (size_t)(p - start);
+				return (int)(start - buf);
+			}
+		}
+	}
+	return -1;
+}
+
+bool cmdline_has_token(const char *token)
+{
+	int off;
+
+	enter_critical_section();
+	off = find_cmdline_token(g_cmdline, token, NULL);
+	exit_critical_section();
+	return (off >= 0);
+}
+
+bool cmdline_set_kv(const char *key, const char *value)
+{
+	char *tmp;
+	size_t klen;
+	size_t vlen;
+	size_t old_len = 0;
+	int off;
+	int n;
+	size_t prefix_len;
+	size_t suffix_off;
+	size_t suffix_len;
+
+	if (!key || !value || key[0] == '\0')
+		return false;
+	klen = strlen(key);
+	vlen = strlen(value);
+	if (key[klen - 1] != '=')
+		return false;
+
+	tmp = (char *)malloc(CMDLINE_LEN);
+	if (!tmp)
+		return false;
+
+	enter_critical_section();
+	off = find_cmdline_token(g_cmdline, key, &old_len);
+	if (off < 0) {
+		size_t cur_len = strlen(g_cmdline);
+		size_t need = (cur_len > 0 ? 1U : 0U) + klen + vlen;
+		if (cur_len + need >= CMDLINE_LEN) {
+			exit_critical_section();
+			free(tmp);
+			pal_log_err(CMDLINE_OVERFLOW_STR"\n");
+			return false;
+		}
+		if (cur_len > 0)
+			g_cmdline[cur_len++] = ' ';
+		memcpy(g_cmdline + cur_len, key, klen);
+		memcpy(g_cmdline + cur_len + klen, value, vlen);
+		cur_len += klen + vlen;
+		g_cmdline[cur_len] = '\0';
+		cmdline_tail = g_cmdline + cur_len;
+		exit_critical_section();
+		free(tmp);
+		return true;
+	}
+
+	prefix_len = (size_t)off;
+	suffix_off = prefix_len + old_len;
+	suffix_len = strlen(g_cmdline + suffix_off);
+	if (prefix_len + klen + vlen + suffix_len >= CMDLINE_LEN) {
+		exit_critical_section();
+		free(tmp);
+		pal_log_err(CMDLINE_OVERFLOW_STR"\n");
+		return false;
+	}
+	memcpy(tmp, g_cmdline, prefix_len);
+	n = snprintf(tmp + prefix_len, CMDLINE_LEN - prefix_len, "%s%s%s",
+		     key, value, g_cmdline + suffix_off);
+	if (n >= 0 && prefix_len + (size_t)n < CMDLINE_LEN) {
+		size_t total = prefix_len + (size_t)n;
+		memcpy(g_cmdline, tmp, total + 1);
+		cmdline_tail = g_cmdline + total;
+	}
+	exit_critical_section();
+	free(tmp);
+	return (n >= 0);
 }
 
 bool cmdline_clear_string(void)
