@@ -819,7 +819,8 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 		pal_log_info("64 bits kernel\n");
 		pal_log_err("kernel real kernel_sz=0x%08x\n", zimage_size);
 
-		if ((uint32_t)kernel_target_addr & 0x7FFFF) {
+		uint32_t align_mask = bootimg_is_gki_boot() ? 0x7FFFU : 0x7FFFFU;
+		if ((uint32_t)kernel_target_addr & align_mask) {
 			panic("64 bit kernel can't boot at 0x%08x\n",
 					(uint32_t)kernel_target_addr);
 		}
@@ -1460,6 +1461,36 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
 	snprintf(tmpbuf, TMPBUF_SIZE, "androidboot.dtb_idx=0 androidboot.dtbo_idx=%d", get_dtbo_index());
 	cmdline_append(tmpbuf);
 
+	if (bootimg_uses_bootconfig()) {
+		char *bc_cmdline = (char *)malloc(CMDLINE_LEN);
+		uint32_t rd_max = 0;
+		uint32_t new_rd_sz = ramdisk_sz;
+		int bc_ret;
+
+#ifdef LK_RAMDISK_MAX_SIZE
+		rd_max = LK_RAMDISK_MAX_SIZE;
+#endif
+		if (bc_cmdline) {
+			bc_ret = bootconfig_finalize((uint32_t)(uintptr_t)ramdisk, ramdisk_sz,
+						     rd_max, cmdline_get(),
+						     bc_cmdline, CMDLINE_LEN, &new_rd_sz);
+			if (bc_ret == 1) {
+				cmdline_overwrite(bc_cmdline);
+				ramdisk_sz = new_rd_sz;
+				ret = fdt_setprop_cell(fdt, offset, "linux,initrd-end",
+						       (unsigned int)ramdisk + ramdisk_sz);
+				if (ret) {
+					free(bc_cmdline);
+					assert(0);
+					return FALSE;
+				}
+			} else if (bc_ret < 0) {
+				pal_log_err("bootconfig finalize failed, keeping cmdline\n");
+			}
+			free(bc_cmdline);
+		}
+	}
+
 	ret = fdt_setprop_string(fdt, offset, "bootargs", (char *)cmdline_get());
 	if (ret) {
 		assert(0);
@@ -1807,18 +1838,18 @@ int boot_linux_from_storage(void)
 
 	// MTK read printk ratelimit config
 	read_ratelimit_config();
-#if !defined(SYSTEM_AS_ROOT) && defined(RECOVERY_AS_BOOT)
-	 /*
-	  * In Q, if RECOVERY_AS_BOOT is enabled, normal boot and recovery
-	  * ramdisk is in the same boot partition.
-	  * Recovery ramdisk is in root folder and normal boot ramdisk in another subfolder.
-	  * If MTK_RECOVERY_RAMDISK_SPLIT is enabled, we do not indicate init process to
-	  * switch root to /first_stage_mount since RECOVERY_AS_BOOT only
-	  * enabled in A/B system.
-	  */
+#if defined(RECOVERY_AS_BOOT)
+	if (g_boot_mode != RECOVERY_BOOT &&
+#if defined(SYSTEM_AS_ROOT)
+	    bootimg_is_gki_boot() &&
+#endif
 #if !defined(MTK_RECOVERY_RAMDISK_SPLIT)
-	if (g_boot_mode != RECOVERY_BOOT)
+	    !cmdline_has_token("androidboot.force_normal_boot=")) {
 		cmdline_append("androidboot.force_normal_boot=1");
+	}
+#else
+	    0) {
+	}
 #endif
 #endif
 

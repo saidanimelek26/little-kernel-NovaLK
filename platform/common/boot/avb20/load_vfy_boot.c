@@ -609,7 +609,7 @@ static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 	}
 	prepare_kernel_dtb();
 #ifdef SYSTEM_AS_ROOT
-	if (bootimg_type == BOOTIMG_TYPE_BOOT) {
+	if (bootimg_type == BOOTIMG_TYPE_BOOT && !bootimg_is_gki_boot()) {
 		cmdline_append(CMDLINE_ROOT_SYSTEM_COMMON);
 	} else
 		cmdline_append(CMDLINE_ROOT_RAM);

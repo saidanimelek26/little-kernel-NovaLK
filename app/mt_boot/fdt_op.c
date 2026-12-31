@@ -62,6 +62,9 @@
 #include <lk_builtin_dtb.h>
 #include <platform/verified_boot.h>
 #include <target.h>
+#ifdef MTK_AB_OTA_UPDATER
+#include <bootctrl.h>
+#endif
 #include <recovery.h>
 #ifndef LK_MAIN_DTB_BUILT_IN
 void *g_fdt;
@@ -428,6 +431,7 @@ int bldr_load_dtb_from_boot(char *part_name, u32 *dtb_final_addr, uint64_t *reco
 		struct vendor_boot_img_hdr_v4 vhdr;
 		struct bootimg_hdr mblock_hdr;
 		const char *vboot_part = "vendor_boot";
+		char vboot_slot[32];
 		uint32_t vhdr_sz;
 		uint32_t vpage;
 		uint32_t dtb_off;
@@ -439,6 +443,16 @@ int bldr_load_dtb_from_boot(char *part_name, u32 *dtb_final_addr, uint64_t *reco
 				    p_boot_hdr->header_version);
 			ret = -1;
 			goto _end;
+		}
+		if (partition_exists(vboot_part) != PART_OK) {
+#ifdef MTK_AB_OTA_UPDATER
+			const char *suffix = get_suffix();
+			if (suffix && suffix[0] != '\0') {
+				snprintf(vboot_slot, sizeof(vboot_slot), "vendor_boot%s", suffix);
+				if (partition_exists(vboot_slot) == PART_OK)
+					vboot_part = vboot_slot;
+			}
+#endif
 		}
 		if (partition_exists(vboot_part) != PART_OK) {
 			pal_log_err("vendor_boot partition not found\n");
@@ -1205,7 +1219,7 @@ int32_t parse_dtbo_tbl(struct dt_table_header *dt_tbl_hdr_buffer,
 		return -EINVAL;
 	}
 	dt_entry_cnt = fdt32_to_cpu(dt_tbl_hdr_buffer->dt_entry_count);
-	if (dt_entry_cnt > DTBO_ENTRY_CNT_MAX) {
+	if (dt_entry_cnt == 0 || dt_entry_cnt > DTBO_ENTRY_CNT_MAX) {
 		pal_log_err("dt_entry_cnt is out of bound: %u, max:%u\n", dt_entry_cnt, DTBO_ENTRY_CNT_MAX);
 		return -1;
 	}
