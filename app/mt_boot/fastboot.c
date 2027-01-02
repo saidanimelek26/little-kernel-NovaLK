@@ -648,6 +648,12 @@ static void register_secure_unlocked_var(void)
 	if (is_option_valid(0, NUM_SEC_OPTION - 1, (unsigned int)warranty))
 		fastboot_publish("warranty", str_buf[warranty]);
 
+#ifdef CUSTOM_AVB_SUPPORT
+	fastboot_publish("custom-avb", "yes");
+#else
+	fastboot_publish("custom-avb", "no");
+#endif
+
 	return;
 }
 
