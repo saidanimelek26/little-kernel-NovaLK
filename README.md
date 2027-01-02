@@ -43,6 +43,27 @@ SAMSUNG_ODIN_MODEL := RMX3201
 
 Set `SAMSUNG_ODIN_SUPPORT := no` to compile out all ODIN protocol, AT engine, and Download Mode UI code.
 
+## Custom AVB
+
+Set `CUSTOM_AVB_SUPPORT := yes` in `project/<name>.mk` to use the NovaLK custom RSA2048 key instead of the stock AVB public key, or `no` for the stock behaviour. With Custom AVB enabled and the bootloader locked, images signed with the custom key boot in the green state, images signed with any other valid key boot in the yellow state, and an unlocked bootloader boots in the orange state.
+
+Generate a key pair first (the private key in `certs/` is gitignored; back it up outside the repo):
+
+```sh
+python3 scripts/gen_custom_avb_key.py
+```
+
+Sign `vbmeta` with the custom key:
+
+```sh
+avbtool make_vbmeta_image --output vbmeta.img \
+  --algorithm SHA256_RSA2048 \
+  --key certs/custom_avb_rsa2048.pem \
+  --include_descriptors_from_image boot.img
+```
+
+`fastboot getvar custom-avb` reports whether Custom AVB is compiled in.
+
 ## Supported Hardware
 
 | Category | Supported Configuration |

@@ -132,6 +132,10 @@ ifneq ($(strip $(SAMSUNG_ODIN_MODEL)),)
 CFLAGS += -DSAMSUNG_ODIN_MODEL="\"$(strip $(SAMSUNG_ODIN_MODEL))\""
 endif
 endif
+ifeq ($(strip $(CUSTOM_AVB_SUPPORT)),yes)
+DEFINES += CUSTOM_AVB_SUPPORT
+DEFINES += MTK_SECURITY_YELLOW_STATE_SUPPORT
+endif
 include make/rat_config.mk
 include target/$(TARGET)/rules.mk
 include dev/rules.mk

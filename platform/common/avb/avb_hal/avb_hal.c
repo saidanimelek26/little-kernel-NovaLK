@@ -35,6 +35,9 @@
 #include <string.h>
 #include <avbkey.h>
 #include <avbkey_recovery.h>
+#ifdef CUSTOM_AVB_SUPPORT
+#include "custom_avbkey.h"
+#endif
 #include <error.h>
 #include <pal_typedefs.h>
 #include <pal_log.h>
@@ -56,8 +59,13 @@
 static uint32_t g_vb_custom_key_exist = 0;
 extern PersistDescriptor *g_persist_des;
 
+#ifdef CUSTOM_AVB_SUPPORT
+uint8_t g_avb_key[CUSTOM_AVB_PUBK_SZ] = {CUSTOM_AVB_PUBK};
+uint8_t g_avb_recovery_key[CUSTOM_AVB_PUBK_SZ] = {CUSTOM_AVB_PUBK};
+#else
 uint8_t g_avb_key[AVB_PUBK_SZ] = {AVB_PUBK};
 uint8_t g_avb_recovery_key[AVB_RECOVERY_PUBK_SZ] = {AVB_RECOVERY_PUBK};
+#endif
 
 static int32_t abs(int64_t x)
 {
@@ -602,6 +610,10 @@ AvbIOResult avb_hal_validate_public_key_for_partition(
 	if (0 == memcmp((void *)g_avb_recovery_key, (void *)pubk, pubk_sz))
 		*out_is_trusted = TRUE;
 	else {
+#ifdef CUSTOM_AVB_SUPPORT
+		*out_is_trusted = TRUE;
+		g_vb_custom_key_exist = 1;
+#else
 		pal_log_err("oem_avb_key =\n");
 		for (i = 0; i < AVB_PUBK_SZ; i++) {
 			pal_log_err("0x%x ", g_avb_key[i]);
@@ -614,6 +626,7 @@ AvbIOResult avb_hal_validate_public_key_for_partition(
 			if (((i + 1) % 16) == 0)
 				pal_log_err("\n");
 		}
+#endif
 	}
 
 end:
