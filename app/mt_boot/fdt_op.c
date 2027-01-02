@@ -1180,6 +1180,13 @@ int32_t prepare_kernel_dtb(void)
 		overlayed_dtb_size = fdt_totalsize(overlayed_dtb);
 		memcpy(get_kernel_fdt(), overlayed_dtb, overlayed_dtb_size);
 		fdt_set_totalsize(get_kernel_fdt(), DTB_MAX_SIZE);
+	} else if (main_dtb_size > 0 && main_dtb_size <= DTB_MAX_SIZE) {
+		memcpy(get_kernel_fdt(),
+		       main_dtb ? main_dtb : (void *)get_main_dtb_load_addr(),
+		       main_dtb_size);
+		fdt_set_totalsize(get_kernel_fdt(), DTB_MAX_SIZE);
+		pal_log_err("dtb_overlay unavailable, using main dtb only\n");
+		ret = 0;
 	} else {
 		pal_log_err("CRITICAL: dtb_overlay failed! Touch will not work\n");
 		ret = -2;
