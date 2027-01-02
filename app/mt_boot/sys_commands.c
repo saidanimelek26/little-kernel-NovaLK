@@ -847,19 +847,20 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 			goto _cmd_boot_exit;
 		}
 		set_bootimg_loaded((uint32_t)(uintptr_t)ptr);
+		prepare_kernel_dtb();
 
 #ifdef MTK_3LEVEL_PAGETABLE
-		arch_mmu_map((uint64_t)boot_hdr->ramdisk_addr, (uint32_t)boot_hdr->ramdisk_addr,
+		arch_mmu_map((uint64_t)get_ramdisk_target_addr(), (uint32_t)get_ramdisk_target_addr(),
 			     MMU_MEMORY_TYPE_NORMAL_WRITE_BACK | MMU_MEMORY_AP_P_RW_U_NA,
 			     ROUNDUP(boot_hdr->ramdisk_sz, PAGE_SIZE));
 #endif
-		memmove((void *)boot_hdr->ramdisk_addr,
-			(ptr + boot_hdr->page_sz + kernel_actual), boot_hdr->ramdisk_sz);
+		if (relocate_ramdisk(&ramdisk_addr, &ramdisk_sz) != 0) {
+			fastboot_fail("failed to relocate ramdisk");
+			goto _cmd_boot_exit;
+		}
 
-		kernel_addr = boot_hdr->kernel_addr;
-		ramdisk_addr = boot_hdr->ramdisk_addr;
-		ramdisk_sz = boot_hdr->ramdisk_sz;
-		tags_addr = boot_hdr->tags_addr;
+		kernel_addr = get_kernel_target_addr();
+		tags_addr = get_tags_addr();
 	}
 
 #ifndef MACH_FPGA
