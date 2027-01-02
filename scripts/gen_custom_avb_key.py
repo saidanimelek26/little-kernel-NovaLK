@@ -35,7 +35,7 @@ def write_header(private_key, header_path):
     for offset in range(0, len(modulus), 16):
         chunk = modulus[offset:offset + 16]
         values = ", ".join("0x%02X" % byte for byte in chunk)
-        suffix = " \\" if offset + 16 < len(modulus) else ""
+        suffix = ", \\" if offset + 16 < len(modulus) else ""
         lines.append("#define CUSTOM_AVB_PUBK   " + values + suffix
                      if offset == 0 else "                    " + values + suffix)
     lines.append("#endif /* __CUSTOM_AVBKEY__ */")
